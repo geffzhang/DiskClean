@@ -1,0 +1,6 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="DiskClean.App"
+             RequestedThemeVariant="Dark">
+    <!-- AtomUI 在 Program.cs 的 UseAtomUI 中注入完整主题与控件样式，这里不能再挂 FluentTheme -->
+</Application>

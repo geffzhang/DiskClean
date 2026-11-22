@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 96" width="320" height="96" role="img" aria-label="DiskClean">
+  <title>DiskClean · 磁盘空间分析与安全清理</title>
+  <defs>
+    <linearGradient id="dc-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B1428"/>
+      <stop offset="100%" stop-color="#1B2D57"/>
+    </linearGradient>
+    <linearGradient id="dc-ring" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5EEAD4"/>
+      <stop offset="45%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#A78BFA"/>
+    </linearGradient>
+    <linearGradient id="dc-beam" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.6"/>
+    </linearGradient>
+    <linearGradient id="dc-word" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#5EEAD4"/>
+      <stop offset="55%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#A78BFA"/>
+    </linearGradient>
+  </defs>
+
+  <g transform="translate(8,8) scale(1.25)">
+    <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="15"
+          fill="url(#dc-bg)" stroke="#33518A" stroke-width="1.5"/>
+    <line x1="13" y1="12" x2="40" y2="39" stroke="url(#dc-beam)"
+          stroke-width="1.8" stroke-linecap="round"/>
+    <path d="M 34.66 47.39 A 18 18 0 1 1 45.59 39" fill="none"
+          stroke="url(#dc-ring)" stroke-width="5.6" stroke-linecap="round"/>
+    <circle cx="30" cy="30" r="4.2" fill="#5EEAD4"/>
+    <rect x="45.6" y="45.6" width="5.2" height="5.2" rx="1.1"
+          transform="rotate(45 48.2 48.2)" fill="#5EEAD4" opacity="0.95"/>
+    <rect x="53.6" y="52.4" width="3.8" height="3.8" rx="0.9"
+          transform="rotate(45 55.5 54.3)" fill="#38BDF8" opacity="0.72"/>
+    <rect x="59.2" y="57.6" width="2.6" height="2.6" rx="0.6"
+          transform="rotate(45 60.5 58.9)" fill="#A78BFA" opacity="0.5"/>
+  </g>
+
+  <text x="104" y="47" font-family="Inter, 'Segoe UI', 'Microsoft YaHei', Arial, sans-serif"
+        font-size="34" font-weight="600" letter-spacing="-0.8">
+    <tspan fill="#F1F5F9">Disk</tspan><tspan fill="url(#dc-word)">Clean</tspan>
+  </text>
+  <text x="105" y="68" font-family="Inter, 'Segoe UI', Arial, sans-serif"
+        font-size="9.5" font-weight="500" letter-spacing="2.5" fill="#8FA3C4">
+    DISK SPACE ANALYZER
+  </text>
+</svg>

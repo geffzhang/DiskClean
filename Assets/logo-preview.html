@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DiskClean · 品牌标识</title>
+<style>
+  :root{color-scheme:dark}
+  *{box-sizing:border-box}
+  body{margin:0;padding:48px 40px 64px;background:#080E1C;color:#E6EDF7;
+       font:14px/1.7 "Segoe UI","Microsoft YaHei",system-ui,sans-serif}
+  body::before{content:"";position:absolute;inset:0;z-index:-1;
+       background:radial-gradient(900px 500px at 12% 0%,rgba(56,189,248,.16),transparent 70%),
+                  radial-gradient(800px 500px at 88% 20%,rgba(167,139,250,.14),transparent 70%)}
+  .wrap{max-width:1080px;margin:0 auto}
+  h1{margin:0 0 6px;font-size:28px;font-weight:600;letter-spacing:-.5px}
+  h1 span{background:linear-gradient(90deg,#5EEAD4,#38BDF8 50%,#A78BFA);
+          -webkit-background-clip:text;background-clip:text;color:transparent}
+  .sub{color:#8FA3C4;margin:0 0 38px;font-size:13px}
+  h2{font-size:13px;font-weight:500;color:#7DD3FC;margin:0 0 16px;letter-spacing:.4px}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px;margin-bottom:18px}
+  .card{background:#111C31;border:1px solid #253654;border-radius:16px;padding:26px}
+  .hero{display:flex;align-items:center;gap:30px;flex-wrap:wrap}
+  .hero svg{flex:none}
+  .hero .meta{max-width:330px}
+  .hero .meta b{display:block;font-size:17px;font-weight:600;margin-bottom:8px}
+  .hero .meta p{margin:0;color:#9FB4D4;font-size:13px}
+  .light{background:#F1F5FA;border-color:#D8E2F0}
+  .light h2{color:#185FA5}
+  .swatches{display:flex;gap:12px;flex-wrap:wrap}
+  .sw{width:112px}
+  .sw i{display:block;height:56px;border-radius:10px;border:1px solid rgba(255,255,255,.12)}
+  .sw b{display:block;font-family:Consolas,monospace;font-size:12px;font-weight:400;margin-top:8px;color:#C7D7F0}
+  .sw small{display:block;color:#7A8DAE;font-size:11px}
+  .sizes{display:flex;align-items:flex-end;gap:26px;flex-wrap:wrap}
+  .sizes .unit{text-align:center}
+  .sizes .unit svg{display:block;margin:0 auto 8px}
+  .sizes .unit span{font-size:11px;color:#7A8DAE}
+  ul{margin:0;padding-left:18px;color:#9FB4D4}
+  li{margin-bottom:8px}
+  code{background:#1B2942;padding:2px 7px;border-radius:5px;color:#A5D8FF;font-size:12px}
+  footer{margin-top:36px;color:#5D718F;font-size:12px;border-top:1px solid #1F2E4A;padding-top:18px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="dc-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B1428"/><stop offset="100%" stop-color="#1B2D57"/>
+    </linearGradient>
+    <linearGradient id="dc-ring" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5EEAD4"/><stop offset="45%" stop-color="#38BDF8"/><stop offset="100%" stop-color="#A78BFA"/>
+    </linearGradient>
+    <linearGradient id="dc-beam" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0"/><stop offset="100%" stop-color="#38BDF8" stop-opacity="0.6"/>
+    </linearGradient>
+    <linearGradient id="dc-word" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#5EEAD4"/><stop offset="55%" stop-color="#38BDF8"/><stop offset="100%" stop-color="#A78BFA"/>
+    </linearGradient>
+  </defs>
+  <symbol id="dc-icon" viewBox="0 0 64 64">
+    <rect x="0.75" y="0.75" width="62.5" height="62.5" rx="15" fill="url(#dc-bg)" stroke="#33518A" stroke-width="1.5"/>
+    <line x1="13" y1="12" x2="40" y2="39" stroke="url(#dc-beam)" stroke-width="1.8" stroke-linecap="round"/>
+    <path d="M 34.66 47.39 A 18 18 0 1 1 45.59 39" fill="none" stroke="url(#dc-ring)" stroke-width="5.6" stroke-linecap="round"/>
+    <circle cx="30" cy="30" r="4.2" fill="#5EEAD4"/>
+    <rect x="45.6" y="45.6" width="5.2" height="5.2" rx="1.1" transform="rotate(45 48.2 48.2)" fill="#5EEAD4" opacity="0.95"/>
+    <rect x="53.6" y="52.4" width="3.8" height="3.8" rx="0.9" transform="rotate(45 55.5 54.3)" fill="#38BDF8" opacity="0.72"/>
+    <rect x="59.2" y="57.6" width="2.6" height="2.6" rx="0.6" transform="rotate(45 60.5 58.9)" fill="#A78BFA" opacity="0.5"/>
+  </symbol>
+  <symbol id="dc-mono" viewBox="0 0 64 64">
+    <path d="M 34.66 47.39 A 18 18 0 1 1 45.59 39" fill="none" stroke="currentColor" stroke-width="5.6" stroke-linecap="round"/>
+    <circle cx="30" cy="30" r="4.2" fill="currentColor"/>
+    <g fill="currentColor">
+      <rect x="45.6" y="45.6" width="5.2" height="5.2" rx="1.1" transform="rotate(45 48.2 48.2)" opacity="0.95"/>
+      <rect x="53.6" y="52.4" width="3.8" height="3.8" rx="0.9" transform="rotate(45 55.5 54.3)" opacity="0.65"/>
+      <rect x="59.2" y="57.6" width="2.6" height="2.6" rx="0.6" transform="rotate(45 60.5 58.9)" opacity="0.4"/>
+    </g>
+  </symbol>
+</svg>
+
+<div class="wrap">
+  <h1>DiskClean <span>品牌标识</span></h1>
+  <p class="sub">.NET 10 · Avalonia 12 · AtomUI 6.2.12　|　深色科技感主标 · 单色适配版 · 多尺寸图标</p>
+
+  <div class="grid">
+    <div class="card">
+      <h2>主图标</h2>
+      <div class="hero">
+        <svg width="160" height="160" role="img" aria-label="DiskClean 主图标"><use href="#dc-icon"/></svg>
+        <div class="meta">
+          <b>开口磁盘环</b>
+          <p>环代表磁盘盘片与循环扫描；右下缺口是清理出口，三枚渐隐碎片表示被清出的冗余文件；中心薄荷绿圆点是分析焦点。斜向细线是扫描光束。</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>横版字标</h2>
+      <svg width="100%" height="96" viewBox="0 0 320 96" role="img" aria-label="DiskClean 横版字标" style="margin-top:18px">
+        <use href="#dc-icon" x="8" y="8" width="80" height="80"/>
+        <text x="104" y="47" font-family="Segoe UI,Microsoft YaHei,Arial,sans-serif" font-size="34" font-weight="600" letter-spacing="-0.8">
+          <tspan fill="#F1F5F9">Disk</tspan><tspan fill="url(#dc-word)">Clean</tspan>
+        </text>
+        <text x="105" y="68" font-family="Segoe UI,Arial,sans-serif" font-size="9.5" font-weight="500" letter-spacing="2.5" fill="#8FA3C4">DISK SPACE ANALYZER</text>
+      </svg>
+      <p style="color:#7A8DAE;font-size:12px;margin:8px 0 0">用于关于页、文档页眉、报告页脚。</p>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card light">
+      <h2>单色适配版</h2>
+      <div style="display:flex;align-items:center;gap:24px">
+        <svg width="104" height="104" style="color:#185FA5" role="img" aria-label="单色版"><use href="#dc-mono"/></svg>
+        <p style="color:#40546F;font-size:13px;margin:0">用于浅色背景、打印、托盘图标与第三方平台。<code style="background:#DDE7F4;color:#185FA5">currentColor</code> 可直接换色。</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>尺寸适配</h2>
+      <div class="sizes">
+        <div class="unit"><svg width="16" height="16"><use href="#dc-icon"/></svg><span>16</span></div>
+        <div class="unit"><svg width="24" height="24"><use href="#dc-icon"/></svg><span>24</span></div>
+        <div class="unit"><svg width="32" height="32"><use href="#dc-icon"/></svg><span>32</span></div>
+        <div class="unit"><svg width="48" height="48"><use href="#dc-icon"/></svg><span>48</span></div>
+        <div class="unit"><svg width="64" height="64"><use href="#dc-icon"/></svg><span>64</span></div>
+        <div class="unit"><svg width="96" height="96"><use href="#dc-icon"/></svg><span>96</span></div>
+      </div>
+      <p style="color:#7A8DAE;font-size:12px;margin:18px 0 0">16 / 24 px 导出时自动省略碎片与扫描线并加粗环线，保证小尺寸辨识度。</p>
+    </div>
+  </div>
+
+  <div class="card" style="margin-bottom:18px">
+    <h2>配色</h2>
+    <div class="swatches">
+      <div class="sw"><i style="background:#0B1428"></i><b>#0B1428</b><small>底色起点</small></div>
+      <div class="sw"><i style="background:#1B2D57"></i><b>#1B2D57</b><small>底色终点</small></div>
+      <div class="sw"><i style="background:#5EEAD4"></i><b>#5EEAD4</b><small>焦点 / 已释放</small></div>
+      <div class="sw"><i style="background:#38BDF8"></i><b>#38BDF8</b><small>扫描 / 主色</small></div>
+      <div class="sw"><i style="background:#A78BFA"></i><b>#A78BFA</b><small>渐变收尾</small></div>
+      <div class="sw"><i style="background:#F1F5F9"></i><b>#F1F5F9</b><small>字标主色</small></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>交付物</h2>
+    <ul>
+      <li><code>DiskClean-Icon.svg</code> / <code>DiskClean-Logo.svg</code> / <code>DiskClean-Mono.svg</code> —— 可编辑矢量源文件</li>
+      <li><code>DiskClean-16 … 512.png</code> —— 8 档透明 PNG，超采样抗锯齿</li>
+      <li><code>DiskClean.ico</code> —— 7 尺寸 Windows 图标，已接入 exe 与窗口标题栏</li>
+      <li><code>logo-preview.html</code> —— 本页，自包含无外部依赖</li>
+    </ul>
+  </div>
+
+  <footer>DiskClean 品牌标识 · 与应用内深色渐变界面共用同一套色板</footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,76 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:atom="https://atomui.net"
+        xmlns:v="using:DiskClean.Views"
+        xmlns:m="using:DiskClean.Models"
+        x:CompileBindings="True"
+        x:DataType="v:ConfirmViewModel"
+        x:Class="DiskClean.Views.ConfirmCleanupWindow"
+        Title="清理确认 · 请逐项核对"
+        Width="820" Height="660"
+        MinWidth="700" MinHeight="560"
+        WindowStartupLocation="CenterOwner">
+    <Grid Margin="24" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto">
+        <TextBlock Grid.Row="0" Text="最终确认" FontSize="22" FontWeight="SemiBold" Margin="0,0,0,4" />
+        <TextBlock Grid.Row="1" Text="{Binding SummaryText}" FontSize="14" Opacity="0.8" Margin="0,0,0,16" />
+
+        <Border Grid.Row="2" Background="#3B1720" BorderBrush="#B91C1C" BorderThickness="1"
+                CornerRadius="8" Padding="16" Margin="0,0,0,14">
+            <StackPanel Spacing="6">
+                <TextBlock Text="{Binding WarningTitle}"
+                           FontSize="16" FontWeight="Bold" Foreground="#FCA5A5" />
+                <TextBlock Text="{Binding WarningDetail}"
+                           TextWrapping="Wrap" Foreground="#FECACA" />
+                <TextBlock Text="当前模式：直接删除 · 不进入回收站 · 无法从系统还原"
+                           IsVisible="{Binding IsPermanent}" FontWeight="SemiBold" Foreground="#F87171" />
+            </StackPanel>
+        </Border>
+
+        <StackPanel Grid.Row="3" Spacing="5" Margin="0,0,0,12">
+            <TextBlock Text="{Binding BackupText}" TextWrapping="Wrap" Opacity="0.85" />
+            <TextBlock Text="{Binding BatchText}" TextWrapping="Wrap" Opacity="0.85" />
+            <TextBlock Text="受保护目录、系统文件、符号链接、近期活跃文件已在扫描与执行两个阶段被强制排除。"
+                       TextWrapping="Wrap" Opacity="0.7" />
+            <TextBlock Text="{Binding SpaceWarningText}" TextWrapping="Wrap"
+                       FontWeight="SemiBold" Foreground="#FBBF24" />
+        </StackPanel>
+
+        <Border Grid.Row="4" BorderBrush="#334155" BorderThickness="1" CornerRadius="8" Padding="4">
+            <ScrollViewer>
+                <ItemsControl ItemsSource="{Binding Targets}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="m:CleanupTarget">
+                            <Grid ColumnDefinitions="*,Auto" Margin="10,5">
+                                <TextBlock Grid.Column="0" Text="{Binding FullPath}" TextTrimming="CharacterEllipsis"
+                                           ToolTip.Tip="{Binding FullPath}" Opacity="0.9" />
+                                <TextBlock Grid.Column="1" Text="{Binding Reason}" Margin="12,0,0,0"
+                                           Foreground="#94A3B8" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </Border>
+
+        <StackPanel Grid.Row="5" Spacing="6" Margin="0,14,0,0">
+            <TextBlock Text="{Binding InputHint}" FontSize="13" Opacity="0.8" />
+            <Grid ColumnDefinitions="*,Auto">
+                <atom:LineEdit Grid.Column="0" PlaceholderText="{Binding RequiredWord}"
+                               Text="{Binding ConfirmText, Mode=TwoWay}" Margin="0,0,8,0" />
+                <atom:Button Grid.Column="1" Content="填入确认词" MinWidth="116"
+                             Click="OnFillConfirmClick"
+                             ToolTip.Tip="一键填入正确的确认词，随后点击下方红色按钮执行" />
+            </Grid>
+            <TextBlock Text="{Binding ConfirmStatusText}" FontSize="12" Foreground="#FBBF24"
+                       TextWrapping="Wrap" />
+        </StackPanel>
+
+        <StackPanel Grid.Row="6" Orientation="Horizontal" HorizontalAlignment="Right"
+                    Spacing="10" Margin="0,18,0,0">
+            <atom:Button Content="取消（不改动任何文件）" Click="OnCancelClick" />
+            <atom:Button x:Name="ConfirmButton" Content="{Binding ConfirmButtonText}"
+                         ButtonType="Primary" IsDanger="True"
+                         IsEnabled="{Binding CanConfirm}" Click="OnConfirmClick" />
+        </StackPanel>
+    </Grid>
+</Window>

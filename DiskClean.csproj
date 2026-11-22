@@ -1,0 +1,44 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <!-- 界面包含大量 DataTemplate，使用经典反射绑定，避免为每个模板逐一声明 x:DataType -->
+    <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
+    <AssemblyTitle>DiskClean · 磁盘空间分析与安全清理</AssemblyTitle>
+    <Version>1.0.0</Version>
+  </PropertyGroup>
+
+  <!-- Windows 专有：Win32 manifest（长路径感知）；只有 ICO 文件存在时才嵌入应用图标。 -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' == '' Or '$(RuntimeIdentifier)' == 'win-x64' Or '$(RuntimeIdentifier)' == 'win-x86' Or '$(RuntimeIdentifier)' == 'win-arm64'">
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon Condition="Exists('Assets\DiskClean.ico')">Assets\DiskClean.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <!-- NativeAOT 发布专用配置（仅在 -p:PublishAot=true 时生效，不影响常规 Debug/Release 构建） -->
+  <PropertyGroup Condition="'$(PublishAot)' == 'true'">
+    <IsAotCompatible>true</IsAotCompatible>
+    <!-- Avalonia 12 起不再需要关闭内置 COM 互操作；保留它才能弹出 Windows 原生目录选择框 -->
+    <OptimizationPreference>Size</OptimizationPreference>
+    <StripSymbols>true</StripSymbols>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(PublishAot)' == 'true'">
+    <!-- 主程序集仍使用反射绑定，必须整体 root，否则 ILLink 会裁掉仅由 XAML 字符串路径引用的属性 -->
+    <TrimmerRootAssembly Include="DiskClean" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AtomUI.Controls" Version="6.2.12" />
+    <PackageReference Include="AtomUI.Desktop.Controls" Version="6.2.12" />
+    <PackageReference Include="Avalonia" Version="12.1.5" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.1.5" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.5" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.1.5" />
+    <PackageReference Include="AvaloniaUI.DiagnosticsSupport" Version="2.2.3">
+      <IncludeAssets Condition="'$(Configuration)' != 'Debug'">None</IncludeAssets>
+      <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+</Project>

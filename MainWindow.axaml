@@ -1,0 +1,509 @@
+<atom:Window xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:atom="https://atomui.net"
+             xmlns:vm="using:DiskClean.ViewModels"
+             xmlns:models="using:DiskClean.Models"
+             xmlns:sys="using:System"
+             x:CompileBindings="True"
+             x:DataType="vm:MainViewModel"
+             x:Class="DiskClean.MainWindow"
+             Title="DiskClean · 磁盘空间分析与安全清理"
+             Width="1360" Height="880"
+             MinWidth="1080" MinHeight="700"
+             WindowStartupLocation="CenterScreen">
+    <atom:Window.Logo>
+        <Viewbox Width="20" Height="20" Stretch="Uniform" Margin="0,0,6,0">
+            <Canvas Width="64" Height="64">
+                <Rectangle Width="64" Height="64" RadiusX="15" RadiusY="15" Fill="#0B1428" />
+                <Line StartPoint="13,12" EndPoint="40,39" Stroke="#38BDF8"
+                      StrokeThickness="1.8" Opacity="0.4" StrokeLineCap="Round" />
+                <Path Data="M 34.66 47.39 A 18 18 0 1 1 45.59 39"
+                      Fill="Transparent" StrokeThickness="5.6" StrokeLineCap="Round">
+                    <Path.Stroke>
+                        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                            <GradientStop Offset="0" Color="#5EEAD4" />
+                            <GradientStop Offset="0.45" Color="#38BDF8" />
+                            <GradientStop Offset="1" Color="#A78BFA" />
+                        </LinearGradientBrush>
+                    </Path.Stroke>
+                </Path>
+                <Ellipse Canvas.Left="25.8" Canvas.Top="25.8" Width="8.4" Height="8.4" Fill="#5EEAD4" />
+                <Path Data="M 48.2 44.5 L 51.9 48.2 L 48.2 51.9 L 44.5 48.2 Z" Fill="#5EEAD4" Opacity="0.95" />
+                <Path Data="M 55.5 51.6 L 58.2 54.3 L 55.5 57 L 52.8 54.3 Z" Fill="#38BDF8" Opacity="0.72" />
+                <Path Data="M 60.5 57.1 L 62.3 58.9 L 60.5 60.7 L 58.7 58.9 Z" Fill="#A78BFA" Opacity="0.5" />
+            </Canvas>
+        </Viewbox>
+    </atom:Window.Logo>
+    <Grid RowDefinitions="Auto,Auto,Auto,*,Auto,Auto">
+        <Grid.Background>
+            <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                <GradientStop Offset="0" Color="#0A1020" />
+                <GradientStop Offset="0.55" Color="#0E1830" />
+                <GradientStop Offset="1" Color="#121B33" />
+            </LinearGradientBrush>
+        </Grid.Background>
+
+        <!-- ============ 顶部标题 ============ -->
+        <Border Grid.Row="0" Padding="24,18,24,12">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Spacing="3">
+                    <TextBlock Text="DiskClean  ·  磁盘空间分析与安全清理"
+                               FontSize="23" FontWeight="SemiBold" Foreground="#F1F5F9" />
+                    <TextBlock Text=".NET 10   /   Avalonia 12   /   AtomUI 6.2.12      ·      扫描阶段全程只读，清理需二次确认"
+                               FontSize="12" Foreground="#8FA3C4" />
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                    <atom:Tag Text="只读扫描" />
+                    <atom:Tag Text="先备份 · 后回收站" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ============ 扫描配置 ============ -->
+        <Border Grid.Row="1" Margin="24,0" Padding="16" CornerRadius="10"
+                Background="#141F36" BorderBrush="#26365A" BorderThickness="1">
+            <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="Auto,*,Auto,Auto,Auto,Auto">
+                <TextBlock Grid.Row="0" Grid.Column="0" Text="扫描目录" VerticalAlignment="Center"
+                           Margin="0,0,12,0" Foreground="#B6C6E3" />
+                <atom:LineEdit Grid.Row="0" Grid.Column="1" Text="{Binding RootPath, Mode=TwoWay}"
+                               PlaceholderText="输入路径，或点「浏览…」选择目录" Margin="0,0,8,0" />
+                <atom:Button Grid.Row="0" Grid.Column="2" Content="浏览…" MinWidth="82"
+                             Command="{Binding BrowseFolderCommand}" Margin="0,0,12,0"
+                             ToolTip.Tip="打开系统目录选择对话框，选中后自动填入左侧路径" />
+                <atom:Button Grid.Row="0" Grid.Column="3" Content="开始扫描" ButtonType="Primary"
+                             Command="{Binding ScanCommand}" Margin="0,0,8,0" MinWidth="104" />
+                <atom:Button Grid.Row="0" Grid.Column="4" Content="取消" Command="{Binding CancelCommand}"
+                             Margin="0,0,8,0" MinWidth="70" />
+                <atom:Button Grid.Row="0" Grid.Column="5" Content="导出报告"
+                             Command="{Binding ExportReportCommand}" MinWidth="96" />
+
+                <StackPanel Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="6"
+                            Orientation="Horizontal" Spacing="18" Margin="0,14,0,0">
+                    <atom:CheckBox Content="检测重复文件（SHA256 校验）" IsChecked="{Binding FindDuplicates, Mode=TwoWay}" />
+                    <atom:CheckBox Content="跳过隐藏目录" IsChecked="{Binding SkipHiddenDirectories, Mode=TwoWay}" />
+                    <atom:CheckBox Content="额外备份（再占一份空间）" IsChecked="{Binding CreateBackup, Mode=TwoWay}"
+                                   ToolTip.Tip="默认关闭。文件移入回收站本身可还原；开启后会再复制一份，磁盘上将同时存在回收站与备份两份等量数据" />
+                    <atom:CheckBox Content="直接删除（不可恢复）" IsChecked="{Binding PermanentDelete, Mode=TwoWay}"
+                                   ToolTip.Tip="默认关闭。开启后文件被永久删除、不进入系统回收区，磁盘空间立即释放；确认时需输入「永久删除」" />
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <TextBlock Text="活跃文件保护天数" VerticalAlignment="Center" Foreground="#B6C6E3" />
+                        <atom:LineEdit Text="{Binding RecentDaysText, Mode=TwoWay}" Width="58" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <TextBlock Text="并行线程" VerticalAlignment="Center" Foreground="#B6C6E3" />
+                        <atom:LineEdit Text="{Binding ParallelismText, Mode=TwoWay}" Width="52"
+                                       ToolTip.Tip="{Binding ParallelismHint}" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <TextBlock Text="去重最小体积 KB" VerticalAlignment="Center" Foreground="#B6C6E3" />
+                        <atom:LineEdit Text="{Binding DuplicateMinKbText, Mode=TwoWay}" Width="52"
+                                       ToolTip.Tip="0 = 全量检测（最慢）；默认 4，跳过清理收益极低的碎片文件" />
+                    </StackPanel>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ============ 概览指标 ============ -->
+        <Grid Grid.Row="2" Margin="24,12" ColumnDefinitions="*,*,*,*,*,*">
+            <Border Grid.Column="0" Margin="0,0,8,0" Padding="14" CornerRadius="10"
+                    Background="#141F36" BorderBrush="#26365A" BorderThickness="1">
+                <StackPanel>
+                    <TextBlock Text="总占用" FontSize="11" Foreground="#8FA3C4" />
+                    <TextBlock Text="{Binding TotalSizeText}" FontSize="20" FontWeight="SemiBold"
+                               Foreground="#7DD3FC" Margin="0,4,0,0" />
+                </StackPanel>
+            </Border>
+            <Border Grid.Column="1" Margin="0,0,8,0" Padding="14" CornerRadius="10"
+                    Background="#141F36" BorderBrush="#26365A" BorderThickness="1">
+                <StackPanel>
+                    <TextBlock Text="文件数" FontSize="11" Foreground="#8FA3C4" />
+                    <TextBlock Text="{Binding FileCountText}" FontSize="20" FontWeight="SemiBold"
+                               Foreground="#E6EDF7" Margin="0,4,0,0" />
+                </StackPanel>
+            </Border>
+            <Border Grid.Column="2" Margin="0,0,8,0" Padding="14" CornerRadius="10"
+                    Background="#141F36" BorderBrush="#26365A" BorderThickness="1">
+                <StackPanel>
+                    <TextBlock Text="目录数 / 不可访问" FontSize="11" Foreground="#8FA3C4" />
+                    <StackPanel Orientation="Horizontal" Spacing="5" Margin="0,4,0,0">
+                        <TextBlock Text="{Binding DirectoryCountText}" FontSize="20" FontWeight="SemiBold" Foreground="#E6EDF7" />
+                        <TextBlock Text="/" FontSize="16" Foreground="#64748B" VerticalAlignment="Bottom" />
+                        <TextBlock Text="{Binding ErrorCountText}" FontSize="16" Foreground="#F0A868" VerticalAlignment="Bottom" />
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+            <Border Grid.Column="3" Margin="0,0,8,0" Padding="14" CornerRadius="10"
+                    Background="#141F36" BorderBrush="#26365A" BorderThickness="1">
+                <StackPanel>
+                    <TextBlock Text="受保护（禁止清理）" FontSize="11" Foreground="#8FA3C4" />
+                    <TextBlock Text="{Binding ProtectedText}" FontSize="16" FontWeight="SemiBold"
+                               Foreground="#A5B4FC" Margin="0,6,0,0" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+            </Border>
+            <Border Grid.Column="4" Margin="0,0,8,0" Padding="14" CornerRadius="10"
+                    Background="#141F36" BorderBrush="#26365A" BorderThickness="1">
+                <StackPanel>
+                    <TextBlock Text="重复文件可释放" FontSize="11" Foreground="#8FA3C4" />
+                    <TextBlock Text="{Binding DuplicateWastedText}" FontSize="16" FontWeight="SemiBold"
+                               Foreground="#C4B5FD" Margin="0,6,0,0" TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+            </Border>
+            <Border Grid.Column="5" Padding="14" CornerRadius="10"
+                    Background="#14283A" BorderBrush="#2F6E86" BorderThickness="1">
+                <StackPanel>
+                    <TextBlock Text="预估可释放" FontSize="11" Foreground="#8FA3C4" />
+                    <TextBlock Text="{Binding ReclaimableText}" FontSize="20" FontWeight="SemiBold"
+                               Foreground="#5EEAD4" Margin="0,4,0,0" />
+                </StackPanel>
+            </Border>
+        </Grid>
+
+        <!-- ============ 主内容 ============ -->
+        <atom:TabControl Grid.Row="3" Margin="24,0" x:Name="MainTabs">
+
+            <!--目录占用 -->
+            <atom:TabItem Header="目录占用 / 类型分布">
+                <Grid ColumnDefinitions="3*,2*" Margin="0,10,0,0">
+                    <Grid Grid.Column="0" RowDefinitions="Auto,*" Margin="0,0,12,0">
+                        <TextBlock Grid.Row="0" Text="目录占用 Top 150（一级 / 二级目录）"
+                                   FontWeight="SemiBold" Foreground="#C7D7F0" Margin="0,0,0,8" />
+                        <Border Grid.Row="1" Background="#101A2E" BorderBrush="#22304B"
+                                BorderThickness="1" CornerRadius="8" Padding="6">
+                            <ScrollViewer>
+                                <ItemsControl ItemsSource="{Binding DirectoryStats}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="models:DirStat">
+                                            <Grid ColumnDefinitions="*,90,80,120" Margin="8,6">
+                                                <TextBlock Grid.Column="0" Text="{Binding DisplayName}"
+                                                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding FullPath}"
+                                                           Foreground="#D9E4F5" />
+                                                <TextBlock Grid.Column="1" Text="{Binding SizeText}"
+                                                           HorizontalAlignment="Right" Foreground="#7DD3FC" />
+                                                <TextBlock Grid.Column="2" Text="{Binding FileCountText}"
+                                                           HorizontalAlignment="Right" Foreground="#64748B" />
+                                                <atom:ProgressBar Grid.Column="3" Minimum="0" Maximum="100"
+                                                                  Value="{Binding RatioPercent}"
+                                                                  Height="6" Margin="14,0,0,0" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Border>
+                    </Grid>
+                    <Grid Grid.Column="1" RowDefinitions="Auto,*">
+                        <TextBlock Grid.Row="0" Text="文件类型分布 Top 40"
+                                   FontWeight="SemiBold" Foreground="#C7D7F0" Margin="0,0,0,8" />
+                        <Border Grid.Row="1" Background="#101A2E" BorderBrush="#22304B"
+                                BorderThickness="1" CornerRadius="8" Padding="6">
+                            <ScrollViewer>
+                                <ItemsControl ItemsSource="{Binding ExtensionStats}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="models:ExtStat">
+                                            <Grid ColumnDefinitions="80,*,80" Margin="8,6">
+                                                <TextBlock Grid.Column="0" Text="{Binding Extension}" Foreground="#C4B5FD" />
+                                                <TextBlock Grid.Column="1" Text="{Binding SizeText}"
+                                                           HorizontalAlignment="Right" Foreground="#7DD3FC" Margin="0,0,12,0" />
+                                                <TextBlock Grid.Column="2" Text="{Binding FileCountText}"
+                                                           HorizontalAlignment="Right" Foreground="#64748B" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </atom:TabItem>
+
+            <!--大文件 -->
+            <atom:TabItem Header="大文件">
+                <Grid RowDefinitions="Auto,*" Margin="0,10,0,0">
+                    <TextBlock Grid.Row="0" Text="按体积排序 Top 150 · 勾选后进入清理清单（受保护文件不可勾选）"
+                               Foreground="#C7D7F0" Margin="0,0,0,8" />
+                    <Border Grid.Row="1" Background="#101A2E" BorderBrush="#22304B"
+                            BorderThickness="1" CornerRadius="8" Padding="6">
+                        <ScrollViewer>
+                            <ItemsControl ItemsSource="{Binding LargeFiles}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:FileRow">
+                                        <Grid ColumnDefinitions="34,*,100,140,190" Margin="6,5">
+                                            <atom:CheckBox Grid.Column="0" IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                           IsEnabled="{Binding CanSelect}"
+                                                           ToolTip.Tip="{Binding StatusText}" />
+                                            <StackPanel Grid.Column="1" Spacing="2">
+                                                <TextBlock Text="{Binding FileName}" FontWeight="SemiBold"
+                                                           Foreground="#E6EDF7" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding DirectoryName}" FontSize="11" Opacity="0.55"
+                                                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding FullPath}" />
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="2" Text="{Binding SizeText}"
+                                                       HorizontalAlignment="Right" Foreground="#7DD3FC" />
+                                            <TextBlock Grid.Column="3" Text="{Binding ModifiedText}"
+                                                       HorizontalAlignment="Right" Foreground="#8FA3C4" />
+                                            <TextBlock Grid.Column="4" Text="{Binding StatusText}" FontSize="11"
+                                                       HorizontalAlignment="Right" Foreground="#94A3B8"
+                                                       TextTrimming="CharacterEllipsis" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Border>
+                </Grid>
+            </atom:TabItem>
+
+            <!--清理候选 -->
+            <atom:TabItem Header="自动识别候选">
+                <Grid RowDefinitions="Auto,Auto,*" Margin="0,10,0,0">
+                    <atom:Alert Grid.Row="0" Type="Info" Margin="0,0,0,8"
+                                Message="候选类别：构建/缓存产物（bin、obj、node_modules、Cache、Temp 等）、临时与日志文件、长期未修改文件。"
+                                Description="位于受保护目录中的文件已被排除，不会出现在自动候选里；此处仍需由你逐项勾选。" />
+                    <TextBlock Grid.Row="1" Text="按体积排序 Top 250" Foreground="#C7D7F0" Margin="0,0,0,8" />
+                    <Border Grid.Row="2" Background="#101A2E" BorderBrush="#22304B"
+                            BorderThickness="1" CornerRadius="8" Padding="6">
+                        <ScrollViewer>
+                            <ItemsControl ItemsSource="{Binding CandidateFiles}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:FileRow">
+                                        <Grid ColumnDefinitions="34,*,150,100,140" Margin="6,5">
+                                            <atom:CheckBox Grid.Column="0" IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                           IsEnabled="{Binding CanSelect}" />
+                                            <StackPanel Grid.Column="1" Spacing="2">
+                                                <TextBlock Text="{Binding FileName}" Foreground="#E6EDF7"
+                                                           TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding DirectoryName}" FontSize="11" Opacity="0.55"
+                                                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding FullPath}" />
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="2" Text="{Binding Category}" Foreground="#5EEAD4" />
+                                            <TextBlock Grid.Column="3" Text="{Binding SizeText}"
+                                                       HorizontalAlignment="Right" Foreground="#7DD3FC" />
+                                            <TextBlock Grid.Column="4" Text="{Binding ModifiedText}"
+                                                       HorizontalAlignment="Right" Foreground="#8FA3C4" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Border>
+                </Grid>
+            </atom:TabItem>
+
+            <!--重复文件 -->
+            <atom:TabItem Header="重复文件">
+                <Grid RowDefinitions="Auto,*" Margin="0,10,0,0">
+                    <TextBlock Grid.Row="0" Foreground="#C7D7F0" Margin="0,0,0,8"
+                               Text="体积分组 → 并行指纹 → SHA256 校验 · 默认跳过小于 4KB 的碎片文件（可在配置栏调为 0 全量检测）· 选中多余副本时始终保留 1 个" />
+                    <Border Grid.Row="1" Background="#101A2E" BorderBrush="#22304B"
+                            BorderThickness="1" CornerRadius="8" Padding="8">
+                        <ScrollViewer>
+                            <ItemsControl ItemsSource="{Binding DuplicateGroups}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:DuplicateGroupVm">
+                                        <atom:Expander Margin="0,2" IsGhostStyle="True">
+                                            <atom:Expander.Header>
+                                                <Grid ColumnDefinitions="110,110,*,140,170">
+                                                    <TextBlock Grid.Column="0" Text="{Binding SizeText}" Foreground="#7DD3FC" />
+                                                    <TextBlock Grid.Column="1" Text="{Binding CountText}" Foreground="#C4B5FD" />
+                                                    <TextBlock Grid.Column="2" Text="{Binding FirstFileName}"
+                                                               TextTrimming="CharacterEllipsis" Foreground="#D9E4F5" />
+                                                    <TextBlock Grid.Column="3" Text="{Binding WastedText}"
+                                                               HorizontalAlignment="Right" Foreground="#5EEAD4" />
+                                                    <atom:Button Grid.Column="4" Content="选中多余副本" Height="26"
+                                                                 Margin="12,0,0,0" Command="{Binding SelectCopiesCommand}" />
+                                                </Grid>
+                                            </atom:Expander.Header>
+                                            <StackPanel Spacing="2" Margin="12,4">
+                                                <TextBlock Text="{Binding VerificationText}" FontSize="11"
+                                                           Foreground="#64748B" Margin="0,0,0,4" />
+                                                <ItemsControl ItemsSource="{Binding Rows}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate x:DataType="vm:FileRow">
+                                                            <Grid ColumnDefinitions="34,*,120" Margin="0,3">
+                                                                <atom:CheckBox Grid.Column="0"
+                                                                               IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                                               IsEnabled="{Binding CanSelect}" />
+                                                                <TextBlock Grid.Column="1" Text="{Binding FullPath}"
+                                                                           FontSize="11" TextTrimming="CharacterEllipsis"
+                                                                           ToolTip.Tip="{Binding FullPath}" Foreground="#B6C6E3" />
+                                                                <TextBlock Grid.Column="2" Text="{Binding StatusText}"
+                                                                           FontSize="11" HorizontalAlignment="Right"
+                                                                           Foreground="#94A3B8" TextTrimming="CharacterEllipsis" />
+                                                            </Grid>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </StackPanel>
+                                        </atom:Expander>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Border>
+                </Grid>
+            </atom:TabItem>
+
+            <!--陈旧文件 -->
+            <atom:TabItem Header="陈旧文件">
+                <Grid RowDefinitions="Auto,*" Margin="0,10,0,0">
+                    <TextBlock Grid.Row="0" Text="超过 365 天未修改且未被保护规则拦截 · Top 150"
+                               Foreground="#C7D7F0" Margin="0,0,0,8" />
+                    <Border Grid.Row="1" Background="#101A2E" BorderBrush="#22304B"
+                            BorderThickness="1" CornerRadius="8" Padding="6">
+                        <ScrollViewer>
+                            <ItemsControl ItemsSource="{Binding OldFiles}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:FileRow">
+                                        <Grid ColumnDefinitions="34,*,100,140,150" Margin="6,5">
+                                            <atom:CheckBox Grid.Column="0" IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                           IsEnabled="{Binding CanSelect}" />
+                                            <StackPanel Grid.Column="1" Spacing="2">
+                                                <TextBlock Text="{Binding FileName}" Foreground="#E6EDF7"
+                                                           TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding DirectoryName}" FontSize="11" Opacity="0.55"
+                                                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding FullPath}" />
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="2" Text="{Binding SizeText}"
+                                                       HorizontalAlignment="Right" Foreground="#7DD3FC" />
+                                            <TextBlock Grid.Column="3" Text="{Binding ModifiedText}"
+                                                       HorizontalAlignment="Right" Foreground="#F0A868" />
+                                            <TextBlock Grid.Column="4" Text="{Binding Category}" FontSize="11"
+                                                       HorizontalAlignment="Right" Foreground="#94A3B8" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Border>
+                </Grid>
+            </atom:TabItem>
+
+            <!--清理清单 -->
+            <atom:TabItem Header="清理清单">
+                <Grid RowDefinitions="Auto,Auto,Auto,*" Margin="0,10,0,0">
+                    <atom:Alert Grid.Row="0" Type="Warning" Margin="0,0,0,8"
+                                Message="默认移入系统回收区（Windows 回收站 / macOS 废纸篓），可还原，但需清空后才释放空间。"
+                                Description="也可勾选「直接删除（不可恢复）」：空间立即释放，但文件不可恢复，确认时需输入「永久删除」。两种模式都经过二次确认、逐文件校验与保护规则过滤；执行前请在下方清单逐项核对。" />
+                    <TextBlock Grid.Row="1" Text="{Binding ProtectedRulesText}" FontSize="11"
+                               Foreground="#8FA3C4" TextWrapping="Wrap" Margin="0,0,0,8" />
+                    <Border Grid.Row="2" Background="#12233C" BorderBrush="#2E4A72"
+                            BorderThickness="1" CornerRadius="8" Padding="12" Margin="0,0,0,8"
+                            IsVisible="{Binding HasCleanupResults}">
+                        <StackPanel Spacing="8">
+                            <TextBlock Text="{Binding CleanupResultSummary}" FontSize="14"
+                                       FontWeight="SemiBold" Foreground="#5EEAD4" TextWrapping="Wrap" />
+                            <ScrollViewer MaxHeight="200">
+                                <ItemsControl ItemsSource="{Binding CleanupResults}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate x:DataType="models:CleanupResultRow">
+                                            <Grid ColumnDefinitions="96,*,90,2*" Margin="0,3">
+                                                <TextBlock Grid.Column="0" Text="{Binding Status}" Foreground="#A5D8FF" />
+                                                <TextBlock Grid.Column="1" Text="{Binding FileName}" Foreground="#E6EDF7"
+                                                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding FullPath}" />
+                                                <TextBlock Grid.Column="2" Text="{Binding SizeText}"
+                                                           HorizontalAlignment="Right" Foreground="#7DD3FC" />
+                                                <TextBlock Grid.Column="3" Text="{Binding Detail}" Foreground="#9FB4D4"
+                                                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding Detail}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </StackPanel>
+                    </Border>
+                    <Border Grid.Row="3" Background="#101A2E" BorderBrush="#22304B"
+                            BorderThickness="1" CornerRadius="8" Padding="6">
+                        <ScrollViewer>
+                            <ItemsControl ItemsSource="{Binding CleanupList}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="vm:FileRow">
+                                        <Grid ColumnDefinitions="34,*,100,150,80" Margin="6,5">
+                                            <atom:CheckBox Grid.Column="0" IsChecked="{Binding IsSelected, Mode=TwoWay}" />
+                                            <StackPanel Grid.Column="1" Spacing="2">
+                                                <TextBlock Text="{Binding FileName}" Foreground="#E6EDF7"
+                                                           TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding DirectoryName}" FontSize="11" Opacity="0.55"
+                                                           TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding FullPath}" />
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="2" Text="{Binding SizeText}"
+                                                       HorizontalAlignment="Right" Foreground="#7DD3FC" />
+                                            <TextBlock Grid.Column="3" Text="{Binding Category}" Foreground="#5EEAD4" />
+                                            <TextBlock Grid.Column="4" Text="{Binding RiskText}"
+                                                       HorizontalAlignment="Right" Foreground="#F0A868" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Border>
+                </Grid>
+            </atom:TabItem>
+
+            <!--日志 -->
+            <atom:TabItem Header="运行日志">
+                <Grid RowDefinitions="Auto,*" Margin="0,10,0,0">
+                    <TextBlock Grid.Row="0" Text="全部操作留痕（最新在上）" Foreground="#C7D7F0" Margin="0,0,0,8" />
+                    <Border Grid.Row="1" Background="#0B1424" BorderBrush="#22304B"
+                            BorderThickness="1" CornerRadius="8" Padding="12">
+                        <ScrollViewer>
+                            <ItemsControl ItemsSource="{Binding Logs}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="sys:String">
+                                        <TextBlock Text="{Binding}" FontFamily="Consolas" FontSize="12"
+                                                   Foreground="#A9BDD9" TextWrapping="Wrap" Margin="0,2" />
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                        </ScrollViewer>
+                    </Border>
+                </Grid>
+            </atom:TabItem>
+        </atom:TabControl>
+
+        <!-- ============ 底部操作栏 ============ -->
+        <Border Grid.Row="4" Margin="24,12,24,0" Padding="16,12" CornerRadius="10"
+                Background="#141F36" BorderBrush="#26365A" BorderThickness="1">
+            <Grid ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Spacing="4" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <TextBlock Text="清理清单：" Foreground="#B6C6E3" />
+                        <TextBlock Text="{Binding SelectedCount}" FontWeight="Bold" Foreground="#F8FAFC" />
+                        <TextBlock Text="个文件 ·" Foreground="#B6C6E3" />
+                        <TextBlock Text="{Binding SelectedSizeText}" FontWeight="Bold" Foreground="#5EEAD4" />
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal" Spacing="5">
+                        <TextBlock Text="历史备份占用：" FontSize="11" Foreground="#64748B" />
+                        <TextBlock Text="{Binding BackupUsageText}" FontSize="11" Foreground="#F0A868" />
+                        <TextBlock Text="· 清空回收站后才释放空间" FontSize="11" Foreground="#64748B" />
+                    </StackPanel>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8">
+                    <atom:Button Content="清空选择" Command="{Binding ClearSelectionCommand}" />
+                    <atom:Button Content="{Binding TrashButtonText}" Command="{Binding OpenRecycleBinCommand}"
+                                 ToolTip.Tip="打开系统回收区；清空后才会真正释放磁盘空间" />
+                    <atom:Button Content="备份目录" Command="{Binding OpenBackupCommand}"
+                                 ToolTip.Tip="确认无误后可删除这里的备份副本以释放空间" />
+                    <atom:Button Content="打开报告目录" Command="{Binding OpenOutputCommand}" />
+                    <atom:Button Content="导出分析报告" Command="{Binding ExportReportCommand}" />
+                    <atom:Button Content="{Binding ExecuteButtonText}" ButtonType="Primary" IsDanger="True" MinWidth="130"
+                                 Command="{Binding ExecuteCleanupCommand}"
+                                 ToolTip.Tip="默认移入回收站；勾选「直接删除」后为永久删除" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ============ 状态栏 ============ -->
+        <Grid Grid.Row="5" Margin="24,8,24,12" RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto">
+            <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding StatusText}" FontSize="12"
+                       Foreground="#9FB4D4" TextTrimming="CharacterEllipsis" />
+            <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="10">
+                <TextBlock Text="{Binding ProgressText}" FontSize="11" Foreground="#64748B" />
+                <TextBlock Text="{Binding ElapsedText}" FontSize="11" Foreground="#64748B" />
+                <TextBlock Text="构建" FontSize="11" Foreground="#64748B" />
+                <TextBlock Text="{Binding BuildStamp}" FontSize="11" Foreground="#64748B" />
+            </StackPanel>
+            <atom:ProgressBar Grid.Row="1" Grid.Column="0" Grid.ColumnSpan="2" Height="3"
+                              Margin="0,6,0,0" IsIndeterminate="{Binding IsBusy}" />
+        </Grid>
+    </Grid>
+</atom:Window>
