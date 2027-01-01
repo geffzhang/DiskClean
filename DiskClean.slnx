@@ -1,3 +1,4 @@
 <Solution>
   <Project Path="DiskClean.csproj" />
+  <Project Path="DiskClean.Tests/DiskClean.Tests.csproj" />
 </Solution>
