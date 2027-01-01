@@ -30,6 +30,7 @@ public sealed class WindowsTrashBackendTests
         var report = await backend.EmptyAsync(CancellationToken.None);
 
         Assert.False(report.Succeeded);
+        Assert.True(report.FailedCompletely);
         Assert.Contains("0x80070005", Assert.Single(report.Failures).Reason);
     }
 

@@ -481,6 +481,9 @@
                     <atom:Button Content="清空选择" Command="{Binding ClearSelectionCommand}" />
                     <atom:Button Content="{Binding TrashButtonText}" Command="{Binding OpenRecycleBinCommand}"
                                  ToolTip.Tip="打开系统回收区；清空后才会真正释放磁盘空间" />
+                    <atom:Button Content="{Binding EmptyTrashButtonText}" IsDanger="True"
+                                 Command="{Binding EmptyTrashCommand}"
+                                 ToolTip.Tip="永久清空当前用户的系统回收站/废纸篓，执行前需要输入确认词" />
                     <atom:Button Content="备份目录" Command="{Binding OpenBackupCommand}"
                                  ToolTip.Tip="确认无误后可删除这里的备份副本以释放空间" />
                     <atom:Button Content="打开报告目录" Command="{Binding OpenOutputCommand}" />

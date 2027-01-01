@@ -35,6 +35,8 @@ internal sealed class DirectoryTrashBackend(
     {
         var failures = new List<TrashCleanupFailure>();
         int locationCount = 0;
+        int completedLocationCount = 0;
+        long deletedEntryCount = 0;
         bool cancelled = false;
 
         foreach (var root in roots)
@@ -71,7 +73,10 @@ internal sealed class DirectoryTrashBackend(
                     continue;
                 }
 
-                EmptyRoot(root, failures, cancellationToken);
+                int failureCountBefore = failures.Count;
+                EmptyRoot(root, failures, ref deletedEntryCount, cancellationToken);
+                if (failures.Count == failureCountBefore)
+                    completedLocationCount++;
             }
             catch (OperationCanceledException)
             {
@@ -86,12 +91,17 @@ internal sealed class DirectoryTrashBackend(
             }
         }
 
-        return new TrashCleanupReport(locationCount, cancelled, failures);
+        return new TrashCleanupReport(locationCount, cancelled, failures)
+        {
+            CompletedLocationCount = completedLocationCount,
+            DeletedEntryCount = deletedEntryCount
+        };
     }
 
     private void EmptyRoot(
         string root,
         List<TrashCleanupFailure> failures,
+        ref long deletedEntryCount,
         CancellationToken cancellationToken)
     {
         var stack = new Stack<DirectoryFrame>();
@@ -132,6 +142,7 @@ internal sealed class DirectoryTrashBackend(
                         try
                         {
                             fileSystem.DeleteDirectory(frame.Path);
+                            deletedEntryCount++;
                         }
                         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
                         {
@@ -155,6 +166,7 @@ internal sealed class DirectoryTrashBackend(
                             fileSystem.DeleteDirectory(entry);
                         else
                             fileSystem.DeleteFile(entry);
+                        deletedEntryCount++;
                     }
                     else if ((attributes & FileAttributes.Directory) != 0)
                     {
@@ -166,6 +178,7 @@ internal sealed class DirectoryTrashBackend(
                     else
                     {
                         fileSystem.DeleteFile(entry);
+                        deletedEntryCount++;
                     }
                 }
                 catch (OperationCanceledException)

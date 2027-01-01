@@ -1,0 +1,35 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:atom="https://atomui.net"
+        xmlns:v="using:DiskClean.Views"
+        x:CompileBindings="True"
+        x:DataType="v:ConfirmTrashCleanupViewModel"
+        x:Class="DiskClean.Views.ConfirmTrashCleanupWindow"
+        Title="清空回收站 · 不可恢复"
+        Width="650" Height="400"
+        MinWidth="560" MinHeight="360"
+        WindowStartupLocation="CenterOwner">
+    <Grid Margin="24" RowDefinitions="Auto,Auto,*,Auto,Auto">
+        <TextBlock Grid.Row="0" Text="确认清空系统回收站/废纸篓"
+                   FontSize="22" FontWeight="SemiBold" Margin="0,0,0,12" />
+        <Border Grid.Row="1" Background="#3B1720" BorderBrush="#B91C1C"
+                BorderThickness="1" CornerRadius="8" Padding="16" Margin="0,0,0,14">
+            <TextBlock Text="{Binding WarningText}" TextWrapping="Wrap"
+                       FontWeight="SemiBold" Foreground="#FECACA" />
+        </Border>
+        <StackPanel Grid.Row="3" Spacing="6">
+            <TextBlock Text="{Binding InputHint}" TextWrapping="Wrap" />
+            <atom:LineEdit Text="{Binding ConfirmText, Mode=TwoWay}"
+                           PlaceholderText="{Binding RequiredWord}" />
+            <TextBlock Text="{Binding ConfirmStatusText}" FontSize="12"
+                       Foreground="#FBBF24" TextWrapping="Wrap" />
+        </StackPanel>
+        <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right"
+                    Spacing="10" Margin="0,18,0,0">
+            <atom:Button Content="取消（不做改动）" Click="OnCancelClick" />
+            <atom:Button x:Name="ConfirmButton" Content="{Binding ConfirmButtonText}"
+                         ButtonType="Primary" IsDanger="True"
+                         IsEnabled="{Binding CanConfirm}" Click="OnConfirmClick" />
+        </StackPanel>
+    </Grid>
+</Window>

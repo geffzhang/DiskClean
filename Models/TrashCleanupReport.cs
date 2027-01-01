@@ -9,4 +9,9 @@ public sealed record TrashCleanupReport(
 {
     public bool Succeeded => !Cancelled && Failures.Count == 0;
     public bool HasLocations => LocationCount > 0;
+    public int CompletedLocationCount { get; init; }
+    public long DeletedEntryCount { get; init; }
+    public bool HasPartialSuccess =>
+        Failures.Count > 0 && (CompletedLocationCount > 0 || DeletedEntryCount > 0);
+    public bool FailedCompletely => Failures.Count > 0 && !HasPartialSuccess;
 }

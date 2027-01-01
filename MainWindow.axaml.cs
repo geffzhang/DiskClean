@@ -39,6 +39,11 @@ public partial class MainWindow : Window
                 return false;
             }
         };
+        vm.ConfirmTrashCleanupAsync = () =>
+        {
+            var dialog = new ConfirmTrashCleanupWindow();
+            return dialog.ShowDialog<bool>(this);
+        };
 
         // 使用平台原生目录选择对话框；任何异常都降级为手工输入，不让窗口崩溃。
         vm.PickFolderAsync = async () =>

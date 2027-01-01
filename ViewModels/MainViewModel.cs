@@ -11,6 +11,8 @@ public sealed class MainViewModel : ViewModelBase
 {
     private readonly Dictionary<string, FileRow> _rows = new(StringComparer.OrdinalIgnoreCase);
     private CancellationTokenSource? _cts;
+    private CancellationTokenSource? _trashCleanupCts;
+    private bool _trashCleanupCanCancel;
     private ScanResult? _lastResult;
 
     private string _rootPath = PlatformInfo.HomeDirectory;
@@ -46,9 +48,11 @@ public sealed class MainViewModel : ViewModelBase
     {
         BrowseFolderCommand = new AsyncRelayCommand(BrowseFolderAsync, () => !IsBusy);
         ScanCommand = new AsyncRelayCommand(ScanAsync, () => !IsBusy);
-        CancelCommand = new RelayCommand(_ => _cts?.Cancel(), _ => IsBusy);
+        CancelCommand = new RelayCommand(_ => CancelCurrentOperation(),
+            _ => IsBusy && (_cts is not null || (_trashCleanupCts is not null && _trashCleanupCanCancel)));
         ExportReportCommand = new AsyncRelayCommand(ExportReportAsync, () => !IsBusy && HasResults);
         ClearSelectionCommand = new RelayCommand(_ => ClearSelection(), _ => !IsBusy && CleanupList.Count > 0);
+        EmptyTrashCommand = new AsyncRelayCommand(EmptyTrashAsync, () => !IsBusy);
         ExecuteCleanupCommand = new AsyncRelayCommand(ExecuteCleanupAsync,
             () => !IsBusy && CleanupList.Count > 0);
         OpenOutputCommand = new RelayCommand(_ => OpenOutput());
@@ -120,6 +124,7 @@ public sealed class MainViewModel : ViewModelBase
     }
     public string ExecuteButtonText => PermanentDelete ? "执行永久删除" : "执行清理";
     public string TrashButtonText => PlatformInfo.TrashShortName;
+    public string EmptyTrashButtonText => $"清空{PlatformInfo.TrashShortName}";
     public CleanupMode CurrentMode => PermanentDelete ? CleanupMode.Permanent : CleanupMode.RecycleBin;
 
     public static string WorkspaceRoot { get; } = ResolveWorkspaceRoot();
@@ -211,6 +216,7 @@ public sealed class MainViewModel : ViewModelBase
     public RelayCommand CancelCommand { get; }
     public AsyncRelayCommand ExportReportCommand { get; }
     public RelayCommand ClearSelectionCommand { get; }
+    public AsyncRelayCommand EmptyTrashCommand { get; }
     public AsyncRelayCommand ExecuteCleanupCommand { get; }
     public RelayCommand OpenOutputCommand { get; }
     public RelayCommand OpenRecycleBinCommand { get; }
@@ -218,6 +224,9 @@ public sealed class MainViewModel : ViewModelBase
 
     /// <summary>由窗口注入，负责弹出强制二次确认对话框。</summary>
     public Func<CleanupRequest, Task<bool>>? ConfirmCleanupAsync { get; set; }
+
+    /// <summary>由窗口注入，负责弹出清空系统回收站的强制确认对话框。</summary>
+    public Func<Task<bool>>? ConfirmTrashCleanupAsync { get; set; }
 
     /// <summary>由窗口注入，打开系统目录选择对话框并返回选中的本地路径。</summary>
     public Func<Task<string?>>? PickFolderAsync { get; set; }
@@ -512,6 +521,97 @@ public sealed class MainViewModel : ViewModelBase
     }
 
     // ---------------------------------------------------------------- 清理
+
+    private void CancelCurrentOperation()
+    {
+        _cts?.Cancel();
+        if (_trashCleanupCanCancel)
+            _trashCleanupCts?.Cancel();
+    }
+
+    private async Task EmptyTrashAsync()
+    {
+        Log("【命令】清空回收站按钮已触发");
+        if (ConfirmTrashCleanupAsync is null)
+        {
+            StatusText = "无法清空回收站：确认窗口未配置";
+            Log(StatusText);
+            return;
+        }
+
+        StatusText = "等待确认清空回收站…";
+        bool confirmed;
+        try
+        {
+            confirmed = await ConfirmTrashCleanupAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            StatusText = "清空回收站确认失败：" + ex.Message;
+            Log(StatusText);
+            return;
+        }
+
+        if (!confirmed)
+        {
+            StatusText = "已取消清空回收站，未改动任何内容";
+            Log(StatusText);
+            return;
+        }
+
+        try
+        {
+            var cleaner = new TrashCleaner();
+            _trashCleanupCanCancel = cleaner.SupportsCancellation;
+            _trashCleanupCts = _trashCleanupCanCancel ? new CancellationTokenSource() : null;
+            IsBusy = true;
+            StatusText = $"正在清空{PlatformInfo.TrashShortName}…";
+            ProgressText = _trashCleanupCanCancel ? "可在条目之间取消" : "Windows Shell 正在处理所有卷";
+            Log(StatusText);
+
+            var report = await cleaner.EmptyAsync(
+                _trashCleanupCts?.Token ?? CancellationToken.None).ConfigureAwait(true);
+
+            if (report.Cancelled)
+                StatusText = $"清空{PlatformInfo.TrashShortName}已取消，部分内容可能已删除";
+            else if (!report.HasLocations)
+                StatusText = $"未找到当前用户可访问的标准{PlatformInfo.TrashShortName}位置";
+            else if (report.Failures.Count == 0)
+                StatusText = PlatformInfo.IsWindows
+                    ? $"已清空所有卷的{PlatformInfo.TrashShortName}"
+                    : $"已清空{PlatformInfo.TrashShortName}（{report.LocationCount} 个位置）";
+            else if (report.HasPartialSuccess)
+                StatusText = $"清空{PlatformInfo.TrashShortName}部分完成：{report.Failures.Count} 项失败";
+            else
+                StatusText = $"清空{PlatformInfo.TrashShortName}失败：{report.Failures.Count} 项未能处理";
+
+            Log(StatusText);
+            foreach (var failure in report.Failures.Take(20))
+                Log($"清空失败：{failure.Location} · {failure.Reason}");
+            int omitted = Math.Max(0, report.Failures.Count - 20);
+            if (omitted > 0)
+                Log($"另有 {omitted} 条清空失败记录未显示");
+        }
+        catch (OperationCanceledException)
+        {
+            StatusText = $"清空{PlatformInfo.TrashShortName}已取消，可能只完成了部分内容";
+            Log(StatusText);
+        }
+        catch (Exception ex)
+        {
+            StatusText = $"清空{PlatformInfo.TrashShortName}失败：" + ex.Message;
+            Log(StatusText);
+        }
+        finally
+        {
+            _trashCleanupCts?.Dispose();
+            _trashCleanupCts = null;
+            _trashCleanupCanCancel = false;
+            ProgressText = "清理操作已结束";
+            IsBusy = false;
+            RefreshCommands();
+        }
+    }
 
     private async Task ExecuteCleanupAsync()
     {
@@ -816,6 +916,7 @@ public sealed class MainViewModel : ViewModelBase
         CancelCommand.RaiseCanExecuteChanged();
         ExportReportCommand.RaiseCanExecuteChanged();
         ClearSelectionCommand.RaiseCanExecuteChanged();
+        EmptyTrashCommand.RaiseCanExecuteChanged();
         ExecuteCleanupCommand.RaiseCanExecuteChanged();
     }
 

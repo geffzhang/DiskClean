@@ -51,6 +51,7 @@ public sealed class DirectoryTrashBackendTests
             .EmptyAsync(CancellationToken.None);
 
         Assert.False(report.Succeeded);
+        Assert.True(report.HasPartialSuccess);
         Assert.Contains(report.Failures, failure => failure.Location == blocked);
         Assert.True(File.Exists(blocked));
         Assert.False(File.Exists(removable));
@@ -68,6 +69,7 @@ public sealed class DirectoryTrashBackendTests
             .EmptyAsync(CancellationToken.None);
 
         Assert.Equal(1, report.LocationCount);
+        Assert.True(report.FailedCompletely);
         Assert.Single(report.Failures);
         Assert.Equal(root, report.Failures[0].Location);
     }
