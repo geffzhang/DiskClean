@@ -2,7 +2,7 @@ namespace DiskClean.Services;
 
 /// <summary>
 /// 平台相关的路径、命令与显示名。业务代码统一走这里，避免散落 OperatingSystem 判断。
-/// Windows 使用 Shell 回收站，macOS 使用 ~/.Trash，Linux 使用 XDG 回收站目录。
+/// 清空 Windows 回收站时使用当前用户 SID 目录；macOS 使用 ~/.Trash，Linux 使用 XDG 回收站目录。
 /// </summary>
 public static class PlatformInfo
 {
@@ -21,7 +21,7 @@ public static class PlatformInfo
             ? "废纸篓（~/.Trash）"
             : "回收站（~/.local/share/Trash）";
 
-    /// <summary>清理时移入的目录；Windows 通过 Shell API 处理，返回空字符串。</summary>
+    /// <summary>清理时移入的目录；Windows 移入时使用 Shell API，返回空字符串。</summary>
     public static string TrashDirectory
     {
         get

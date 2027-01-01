@@ -24,9 +24,10 @@ internal sealed class SystemTrashFileSystem : ITrashFileSystem
 
 internal sealed class DirectoryTrashBackend(
     IReadOnlyList<string> roots,
-    ITrashFileSystem fileSystem) : ITrashBackend
+    ITrashFileSystem fileSystem,
+    bool supportsCancellation = true) : ITrashBackend
 {
-    public bool SupportsCancellation => true;
+    public bool SupportsCancellation => supportsCancellation;
 
     public Task<TrashCleanupReport> EmptyAsync(
         CancellationToken cancellationToken,

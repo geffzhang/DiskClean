@@ -2,50 +2,30 @@ using DiskClean.Services;
 
 namespace DiskClean.Tests.Services;
 
-public sealed class WindowsTrashBackendTests
+public sealed class WindowsTrashLocationResolverTests
 {
     [Fact]
-    public async Task EmptyAsync_UsesShellForEveryVolumeWithoutPromptOrSound()
+    public void Resolve_ReturnsOnlyCurrentSidPathForEachVolume()
     {
-        var api = new RecordingRecycleBinApi(result: 0);
-        var backend = new WindowsTrashBackend(api);
+        const string sid = "S-1-5-21-10-20-30-1001";
+        string[] volumes = [@"C:\", @"D:\"];
 
-        var report = await backend.EmptyAsync(CancellationToken.None);
+        var roots = WindowsTrashLocationResolver.Resolve(sid, volumes);
 
-        Assert.True(report.Succeeded);
-        Assert.False(backend.SupportsCancellation);
-        Assert.Equal(1, api.Calls);
-        Assert.Null(api.RootPath);
         Assert.Equal(
-            WindowsTrashBackend.SherbNoConfirmation | WindowsTrashBackend.SherbNoSound,
-            api.Flags);
+            volumes.Select(volume => Path.Combine(volume, "$Recycle.Bin", sid)),
+            roots);
     }
 
-    [Fact]
-    public async Task EmptyAsync_ReportsShellFailure()
+    [Theory]
+    [InlineData("")]
+    [InlineData("not-a-sid")]
+    [InlineData("S-1-5-21-10\\other")]
+    [InlineData("S-1-5-21-10/other")]
+    [InlineData("S-1-5-21-..")]
+    public void Resolve_RejectsInvalidSid(string sid)
     {
-        var api = new RecordingRecycleBinApi(unchecked((int)0x80070005));
-        var backend = new WindowsTrashBackend(api);
-
-        var report = await backend.EmptyAsync(CancellationToken.None);
-
-        Assert.False(report.Succeeded);
-        Assert.True(report.FailedCompletely);
-        Assert.Contains("0x80070005", Assert.Single(report.Failures).Reason);
-    }
-
-    private sealed class RecordingRecycleBinApi(int result) : IWindowsRecycleBinApi
-    {
-        public int Calls { get; private set; }
-        public string? RootPath { get; private set; }
-        public uint Flags { get; private set; }
-
-        public int EmptyAll(string? rootPath, uint flags)
-        {
-            Calls++;
-            RootPath = rootPath;
-            Flags = flags;
-            return result;
-        }
+        Assert.Throws<ArgumentException>(() =>
+            WindowsTrashLocationResolver.Resolve(sid, [@"C:\"]));
     }
 }

@@ -6,6 +6,19 @@ namespace DiskClean.Tests.Services;
 public sealed class DirectoryTrashBackendTests
 {
     [Fact]
+    public void SupportsCancellation_UsesConfiguredPlatformBehavior()
+    {
+        using var sandbox = new TestDirectory();
+
+        var backend = new DirectoryTrashBackend(
+            [sandbox.Path],
+            new SystemTrashFileSystem(),
+            supportsCancellation: false);
+
+        Assert.False(backend.SupportsCancellation);
+    }
+
+    [Fact]
     public void ReportWithFailuresIsNotSuccessful()
     {
         var report = new TrashCleanupReport(

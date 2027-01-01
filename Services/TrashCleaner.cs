@@ -31,7 +31,10 @@ public sealed class TrashCleaner
     private static ITrashBackend CreateBackend()
     {
         if (PlatformInfo.IsWindows)
-            return new WindowsTrashBackend(new WindowsRecycleBinApi());
+            return new DirectoryTrashBackend(
+                WindowsTrashLocationResolver.ResolveCurrentUserLocations(),
+                new SystemTrashFileSystem(),
+                supportsCancellation: false);
 
         if (PlatformInfo.IsMac || PlatformInfo.IsLinux)
             return new DirectoryTrashBackend(
