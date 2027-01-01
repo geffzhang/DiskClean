@@ -36,6 +36,154 @@ public sealed class DirectoryTrashBackendTests
     }
 
     [Fact]
+    public async Task EmptyAsync_ReportsCountThenDeletionProgress()
+    {
+        using var sandbox = new TestDirectory();
+        var root = Path.Combine(sandbox.Path, "trash");
+        Directory.CreateDirectory(Path.Combine(root, "nested"));
+        await File.WriteAllTextAsync(Path.Combine(root, "nested", "item.txt"), "data");
+        var progress = new RecordingProgress<TrashCleanupProgress>();
+
+        var report = await new DirectoryTrashBackend([root], new SystemTrashFileSystem())
+            .EmptyAsync(CancellationToken.None, progress);
+
+        Assert.True(report.Succeeded);
+        Assert.Contains(progress.Items, item => item.Stage == TrashCleanupProgressStage.Counting);
+        Assert.Contains(progress.Items, item =>
+            item.Stage == TrashCleanupProgressStage.Deleting && item.TotalEntries == 2);
+        Assert.Equal(2L, progress.Items[^1].ProcessedEntries);
+    }
+
+    [Fact]
+    public async Task EmptyAsync_UsesUnknownTotalWhenCountingCannotEnumerate()
+    {
+        using var sandbox = new TestDirectory();
+        var root = Path.Combine(sandbox.Path, "trash");
+        Directory.CreateDirectory(root);
+        var progress = new RecordingProgress<TrashCleanupProgress>();
+
+        var report = await new DirectoryTrashBackend(
+                [root],
+                new DelegatingTrashFileSystem(enumerationFailure: root))
+            .EmptyAsync(CancellationToken.None, progress);
+
+        Assert.Contains(progress.Items, item =>
+            item.Stage == TrashCleanupProgressStage.Deleting && item.TotalEntries is null);
+        Assert.Contains(report.Failures, failure => failure.Location == root);
+    }
+
+    [Fact]
+    public async Task EmptyAsync_CountsFailedEntryAsProcessed()
+    {
+        using var sandbox = new TestDirectory();
+        var root = Path.Combine(sandbox.Path, "trash");
+        Directory.CreateDirectory(root);
+        var blocked = Path.Combine(root, "blocked.txt");
+        await File.WriteAllTextAsync(blocked, "blocked");
+        var progress = new RecordingProgress<TrashCleanupProgress>();
+
+        var report = await new DirectoryTrashBackend(
+                [root],
+                new DelegatingTrashFileSystem(failingFile: blocked))
+            .EmptyAsync(CancellationToken.None, progress);
+
+        Assert.Contains(report.Failures, failure => failure.Location == blocked);
+        Assert.Equal(1L, progress.Items[^1].ProcessedEntries);
+        Assert.Equal(0L, report.DeletedEntryCount);
+    }
+
+    [Fact]
+    public async Task EmptyAsync_DoesNotMarkFailedParentDirectoryAsSnapshotMismatch()
+    {
+        using var sandbox = new TestDirectory();
+        var root = Path.Combine(sandbox.Path, "trash");
+        var nested = Path.Combine(root, "nested");
+        Directory.CreateDirectory(nested);
+        var blocked = Path.Combine(nested, "blocked.txt");
+        await File.WriteAllTextAsync(blocked, "blocked");
+        var progress = new RecordingProgress<TrashCleanupProgress>();
+
+        var report = await new DirectoryTrashBackend(
+                [root],
+                new DelegatingTrashFileSystem(failingFile: blocked))
+            .EmptyAsync(CancellationToken.None, progress);
+
+        Assert.False(report.ProgressSnapshotMismatch);
+        Assert.Equal(2L, progress.Items[^1].ProcessedEntries);
+        Assert.Equal(2L, progress.Items[^1].TotalEntries);
+    }
+
+    [Fact]
+    public async Task EmptyAsync_InvalidatesSnapshotWhenEntriesChangeAfterCounting()
+    {
+        using var sandbox = new TestDirectory();
+        var root = Path.Combine(sandbox.Path, "trash");
+        Directory.CreateDirectory(root);
+        await File.WriteAllTextAsync(Path.Combine(root, "first.txt"), "first");
+        var added = false;
+        var progress = new RecordingProgress<TrashCleanupProgress>(item =>
+        {
+            if (item.Stage == TrashCleanupProgressStage.Deleting && !added)
+            {
+                added = true;
+                File.WriteAllText(Path.Combine(root, "added.txt"), "added");
+            }
+        });
+
+        var report = await new DirectoryTrashBackend([root], new SystemTrashFileSystem())
+            .EmptyAsync(CancellationToken.None, progress);
+
+        Assert.True(report.ProgressSnapshotMismatch);
+        Assert.Contains(progress.Items, item =>
+            item.Stage == TrashCleanupProgressStage.Deleting && item.TotalEntries is null);
+        Assert.Null(progress.Items[^1].TotalEntries);
+        Assert.Equal(2L, progress.Items[^1].ProcessedEntries);
+    }
+
+    [Fact]
+    public async Task EmptyAsync_CancellationDuringCountingDoesNotDelete()
+    {
+        using var sandbox = new TestDirectory();
+        var root = Path.Combine(sandbox.Path, "trash");
+        Directory.CreateDirectory(root);
+        var item = Path.Combine(root, "keep.txt");
+        await File.WriteAllTextAsync(item, "keep");
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        var progress = new RecordingProgress<TrashCleanupProgress>();
+
+        var report = await new DirectoryTrashBackend([root], new SystemTrashFileSystem())
+            .EmptyAsync(cancellation.Token, progress);
+
+        Assert.True(report.Cancelled);
+        Assert.True(File.Exists(item));
+        Assert.DoesNotContain(progress.Items, value => value.Stage == TrashCleanupProgressStage.Deleting);
+    }
+
+    [Fact]
+    public async Task EmptyAsync_CancellationTriggeredByCountingProgressDoesNotDelete()
+    {
+        using var sandbox = new TestDirectory();
+        var root = Path.Combine(sandbox.Path, "trash");
+        Directory.CreateDirectory(root);
+        var item = Path.Combine(root, "keep.txt");
+        await File.WriteAllTextAsync(item, "keep");
+        using var cancellation = new CancellationTokenSource();
+        var progress = new RecordingProgress<TrashCleanupProgress>(value =>
+        {
+            if (value.Stage == TrashCleanupProgressStage.Counting)
+                cancellation.Cancel();
+        });
+
+        var report = await new DirectoryTrashBackend([root], new SystemTrashFileSystem())
+            .EmptyAsync(cancellation.Token, progress);
+
+        Assert.True(report.Cancelled);
+        Assert.True(File.Exists(item));
+        Assert.DoesNotContain(progress.Items, value => value.Stage == TrashCleanupProgressStage.Deleting);
+    }
+
+    [Fact]
     public async Task EmptyAsync_ReportsFailureAndContinuesWithSibling()
     {
         using var sandbox = new TestDirectory();
@@ -117,6 +265,17 @@ public sealed class DirectoryTrashBackendTests
         public string Path { get; } = Directory.CreateTempSubdirectory("DiskClean.Tests-").FullName;
 
         public void Dispose() => Directory.Delete(Path, recursive: true);
+    }
+
+    private sealed class RecordingProgress<T>(Action<T>? onReport = null) : IProgress<T>
+    {
+        public List<T> Items { get; } = [];
+
+        public void Report(T value)
+        {
+            Items.Add(value);
+            onReport?.Invoke(value);
+        }
     }
 
     private sealed class DelegatingTrashFileSystem(

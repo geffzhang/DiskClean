@@ -24,7 +24,9 @@ internal sealed class WindowsTrashBackend(IWindowsRecycleBinApi api) : ITrashBac
 
     public bool SupportsCancellation => false;
 
-    public Task<TrashCleanupReport> EmptyAsync(CancellationToken cancellationToken) =>
+    public Task<TrashCleanupReport> EmptyAsync(
+        CancellationToken cancellationToken,
+        IProgress<TrashCleanupProgress>? progress = null) =>
         Task.Run(() =>
         {
             var hresult = api.EmptyAll(

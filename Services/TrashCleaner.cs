@@ -5,7 +5,9 @@ namespace DiskClean.Services;
 internal interface ITrashBackend
 {
     bool SupportsCancellation { get; }
-    Task<TrashCleanupReport> EmptyAsync(CancellationToken cancellationToken);
+    Task<TrashCleanupReport> EmptyAsync(
+        CancellationToken cancellationToken,
+        IProgress<TrashCleanupProgress>? progress = null);
 }
 
 public sealed class TrashCleaner
@@ -21,8 +23,10 @@ public sealed class TrashCleaner
 
     public bool SupportsCancellation => _backend.SupportsCancellation;
 
-    public Task<TrashCleanupReport> EmptyAsync(CancellationToken cancellationToken) =>
-        _backend.EmptyAsync(cancellationToken);
+    public Task<TrashCleanupReport> EmptyAsync(
+        CancellationToken cancellationToken,
+        IProgress<TrashCleanupProgress>? progress = null) =>
+        _backend.EmptyAsync(cancellationToken, progress);
 
     private static ITrashBackend CreateBackend()
     {
