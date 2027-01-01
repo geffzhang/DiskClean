@@ -33,13 +33,13 @@ public sealed class TrashCleaner
         if (PlatformInfo.IsWindows)
             return new DirectoryTrashBackend(
                 WindowsTrashLocationResolver.ResolveCurrentUserLocations(),
-                new SystemTrashFileSystem(),
+                new WindowsTrashFileSystem(),
                 supportsCancellation: false);
 
         if (PlatformInfo.IsMac || PlatformInfo.IsLinux)
             return new DirectoryTrashBackend(
                 TrashLocationResolver.ResolveCurrentUserLocations(),
-                new SystemTrashFileSystem());
+                new PosixTrashFileSystem());
 
         throw new PlatformNotSupportedException("Trash cleanup is supported only on Windows, macOS, and Linux.");
     }

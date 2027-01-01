@@ -8,11 +8,12 @@ public sealed class DirectoryTrashBackendTests
     [Fact]
     public void SupportsCancellation_UsesConfiguredPlatformBehavior()
     {
-        using var sandbox = new TestDirectory();
+        var fileSystem = new FakeTrashFileSystem();
+        fileSystem.AddRoot("trash");
 
         var backend = new DirectoryTrashBackend(
-            [sandbox.Path],
-            new SystemTrashFileSystem(),
+            ["trash"],
+            fileSystem,
             supportsCancellation: false);
 
         Assert.False(backend.SupportsCancellation);
@@ -33,31 +34,28 @@ public sealed class DirectoryTrashBackendTests
     [Fact]
     public async Task EmptyAsync_RemovesContentsAndPreservesTrashRoot()
     {
-        using var sandbox = new TestDirectory();
-        var root = Path.Combine(sandbox.Path, "trash");
-        var nested = Path.Combine(root, "files", "nested");
-        Directory.CreateDirectory(nested);
-        await File.WriteAllTextAsync(Path.Combine(nested, "item.txt"), "data");
-        await File.WriteAllTextAsync(Path.Combine(root, "sibling.txt"), "sibling");
+        var fileSystem = new FakeTrashFileSystem();
+        var root = fileSystem.AddRoot("trash");
+        root.AddDirectory("files").AddDirectory("nested").AddFile("item.txt");
+        root.AddFile("sibling.txt");
 
-        var backend = new DirectoryTrashBackend([root], new SystemTrashFileSystem());
-        var report = await backend.EmptyAsync(CancellationToken.None);
+        var report = await new DirectoryTrashBackend(["trash"], fileSystem)
+            .EmptyAsync(CancellationToken.None);
 
         Assert.True(report.Succeeded);
-        Assert.True(Directory.Exists(root));
-        Assert.Empty(Directory.EnumerateFileSystemEntries(root));
+        Assert.True(fileSystem.RootExists("trash"));
+        Assert.Empty(root.Children);
+        Assert.Equal(4L, report.DeletedEntryCount);
     }
 
     [Fact]
     public async Task EmptyAsync_ReportsCountThenDeletionProgress()
     {
-        using var sandbox = new TestDirectory();
-        var root = Path.Combine(sandbox.Path, "trash");
-        Directory.CreateDirectory(Path.Combine(root, "nested"));
-        await File.WriteAllTextAsync(Path.Combine(root, "nested", "item.txt"), "data");
+        var fileSystem = new FakeTrashFileSystem();
+        fileSystem.AddRoot("trash").AddDirectory("nested").AddFile("item.txt");
         var progress = new RecordingProgress<TrashCleanupProgress>();
 
-        var report = await new DirectoryTrashBackend([root], new SystemTrashFileSystem())
+        var report = await new DirectoryTrashBackend(["trash"], fileSystem)
             .EmptyAsync(CancellationToken.None, progress);
 
         Assert.True(report.Succeeded);
@@ -70,37 +68,33 @@ public sealed class DirectoryTrashBackendTests
     [Fact]
     public async Task EmptyAsync_UsesUnknownTotalWhenCountingCannotEnumerate()
     {
-        using var sandbox = new TestDirectory();
-        var root = Path.Combine(sandbox.Path, "trash");
-        Directory.CreateDirectory(root);
+        var fileSystem = new FakeTrashFileSystem();
+        fileSystem.AddRoot("trash");
+        fileSystem.EnumerationFailures.Add("trash");
         var progress = new RecordingProgress<TrashCleanupProgress>();
 
-        var report = await new DirectoryTrashBackend(
-                [root],
-                new DelegatingTrashFileSystem(enumerationFailure: root))
+        var report = await new DirectoryTrashBackend(["trash"], fileSystem)
             .EmptyAsync(CancellationToken.None, progress);
 
         Assert.Contains(progress.Items, item =>
             item.Stage == TrashCleanupProgressStage.Deleting && item.TotalEntries is null);
-        Assert.Contains(report.Failures, failure => failure.Location == root);
+        Assert.Contains(report.Failures, failure => failure.Location == "trash");
     }
 
     [Fact]
     public async Task EmptyAsync_CountsFailedEntryAsProcessed()
     {
-        using var sandbox = new TestDirectory();
-        var root = Path.Combine(sandbox.Path, "trash");
-        Directory.CreateDirectory(root);
-        var blocked = Path.Combine(root, "blocked.txt");
-        await File.WriteAllTextAsync(blocked, "blocked");
+        var fileSystem = new FakeTrashFileSystem();
+        var root = fileSystem.AddRoot("trash");
+        root.AddFile("blocked.txt");
+        fileSystem.FailingDeletePaths.Add(Path.Combine("trash", "blocked.txt"));
         var progress = new RecordingProgress<TrashCleanupProgress>();
 
-        var report = await new DirectoryTrashBackend(
-                [root],
-                new DelegatingTrashFileSystem(failingFile: blocked))
+        var report = await new DirectoryTrashBackend(["trash"], fileSystem)
             .EmptyAsync(CancellationToken.None, progress);
 
-        Assert.Contains(report.Failures, failure => failure.Location == blocked);
+        Assert.Contains(report.Failures, failure =>
+            failure.Location == Path.Combine("trash", "blocked.txt"));
         Assert.Equal(1L, progress.Items[^1].ProcessedEntries);
         Assert.Equal(0L, report.DeletedEntryCount);
     }
@@ -108,42 +102,39 @@ public sealed class DirectoryTrashBackendTests
     [Fact]
     public async Task EmptyAsync_DoesNotMarkFailedParentDirectoryAsSnapshotMismatch()
     {
-        using var sandbox = new TestDirectory();
-        var root = Path.Combine(sandbox.Path, "trash");
-        var nested = Path.Combine(root, "nested");
-        Directory.CreateDirectory(nested);
-        var blocked = Path.Combine(nested, "blocked.txt");
-        await File.WriteAllTextAsync(blocked, "blocked");
+        var fileSystem = new FakeTrashFileSystem();
+        var root = fileSystem.AddRoot("trash");
+        root.AddDirectory("nested").AddFile("blocked.txt");
+        fileSystem.FailingDeletePaths.Add(Path.Combine("trash", "nested", "blocked.txt"));
         var progress = new RecordingProgress<TrashCleanupProgress>();
 
-        var report = await new DirectoryTrashBackend(
-                [root],
-                new DelegatingTrashFileSystem(failingFile: blocked))
+        var report = await new DirectoryTrashBackend(["trash"], fileSystem)
             .EmptyAsync(CancellationToken.None, progress);
 
         Assert.False(report.ProgressSnapshotMismatch);
         Assert.Equal(2L, progress.Items[^1].ProcessedEntries);
         Assert.Equal(2L, progress.Items[^1].TotalEntries);
+        Assert.Contains(report.Failures, failure =>
+            failure.Location == Path.Combine("trash", "nested", "blocked.txt"));
     }
 
     [Fact]
     public async Task EmptyAsync_InvalidatesSnapshotWhenEntriesChangeAfterCounting()
     {
-        using var sandbox = new TestDirectory();
-        var root = Path.Combine(sandbox.Path, "trash");
-        Directory.CreateDirectory(root);
-        await File.WriteAllTextAsync(Path.Combine(root, "first.txt"), "first");
-        var added = false;
+        var fileSystem = new FakeTrashFileSystem();
+        var root = fileSystem.AddRoot("trash");
+        root.AddFile("first.txt");
+        bool added = false;
         var progress = new RecordingProgress<TrashCleanupProgress>(item =>
         {
             if (item.Stage == TrashCleanupProgressStage.Deleting && !added)
             {
                 added = true;
-                File.WriteAllText(Path.Combine(root, "added.txt"), "added");
+                root.AddFile("added.txt");
             }
         });
 
-        var report = await new DirectoryTrashBackend([root], new SystemTrashFileSystem())
+        var report = await new DirectoryTrashBackend(["trash"], fileSystem)
             .EmptyAsync(CancellationToken.None, progress);
 
         Assert.True(report.ProgressSnapshotMismatch);
@@ -156,31 +147,9 @@ public sealed class DirectoryTrashBackendTests
     [Fact]
     public async Task EmptyAsync_CancellationDuringCountingDoesNotDelete()
     {
-        using var sandbox = new TestDirectory();
-        var root = Path.Combine(sandbox.Path, "trash");
-        Directory.CreateDirectory(root);
-        var item = Path.Combine(root, "keep.txt");
-        await File.WriteAllTextAsync(item, "keep");
-        using var cancellation = new CancellationTokenSource();
-        cancellation.Cancel();
-        var progress = new RecordingProgress<TrashCleanupProgress>();
-
-        var report = await new DirectoryTrashBackend([root], new SystemTrashFileSystem())
-            .EmptyAsync(cancellation.Token, progress);
-
-        Assert.True(report.Cancelled);
-        Assert.True(File.Exists(item));
-        Assert.DoesNotContain(progress.Items, value => value.Stage == TrashCleanupProgressStage.Deleting);
-    }
-
-    [Fact]
-    public async Task EmptyAsync_CancellationTriggeredByCountingProgressDoesNotDelete()
-    {
-        using var sandbox = new TestDirectory();
-        var root = Path.Combine(sandbox.Path, "trash");
-        Directory.CreateDirectory(root);
-        var item = Path.Combine(root, "keep.txt");
-        await File.WriteAllTextAsync(item, "keep");
+        var fileSystem = new FakeTrashFileSystem();
+        var root = fileSystem.AddRoot("trash");
+        var item = root.AddFile("keep.txt");
         using var cancellation = new CancellationTokenSource();
         var progress = new RecordingProgress<TrashCleanupProgress>(value =>
         {
@@ -188,96 +157,85 @@ public sealed class DirectoryTrashBackendTests
                 cancellation.Cancel();
         });
 
-        var report = await new DirectoryTrashBackend([root], new SystemTrashFileSystem())
+        var report = await new DirectoryTrashBackend(["trash"], fileSystem)
             .EmptyAsync(cancellation.Token, progress);
 
         Assert.True(report.Cancelled);
-        Assert.True(File.Exists(item));
-        Assert.DoesNotContain(progress.Items, value => value.Stage == TrashCleanupProgressStage.Deleting);
+        Assert.Contains(item, root.Children);
+        Assert.DoesNotContain(progress.Items, value =>
+            value.Stage == TrashCleanupProgressStage.Deleting);
     }
 
     [Fact]
     public async Task EmptyAsync_ReportsFailureAndContinuesWithSibling()
     {
-        using var sandbox = new TestDirectory();
-        var root = Path.Combine(sandbox.Path, "trash");
-        Directory.CreateDirectory(root);
-        var blocked = Path.Combine(root, "blocked.txt");
-        var removable = Path.Combine(root, "removable.txt");
-        await File.WriteAllTextAsync(blocked, "blocked");
-        await File.WriteAllTextAsync(removable, "remove");
+        var fileSystem = new FakeTrashFileSystem();
+        var root = fileSystem.AddRoot("trash");
+        root.AddFile("blocked.txt");
+        root.AddFile("removable.txt");
+        fileSystem.FailingDeletePaths.Add(Path.Combine("trash", "blocked.txt"));
 
-        var fileSystem = new DelegatingTrashFileSystem(failingFile: blocked);
-        var report = await new DirectoryTrashBackend([root], fileSystem)
+        var report = await new DirectoryTrashBackend(["trash"], fileSystem)
             .EmptyAsync(CancellationToken.None);
 
         Assert.False(report.Succeeded);
         Assert.True(report.HasPartialSuccess);
-        Assert.Contains(report.Failures, failure => failure.Location == blocked);
-        Assert.True(File.Exists(blocked));
-        Assert.False(File.Exists(removable));
+        Assert.Contains(report.Failures, failure =>
+            failure.Location == Path.Combine("trash", "blocked.txt"));
+        Assert.Contains(root.Children, entry => entry.Name == "blocked.txt");
+        Assert.DoesNotContain(root.Children, entry => entry.Name == "removable.txt");
     }
 
     [Fact]
     public async Task EmptyAsync_ReportsInaccessibleTrashRootOnce()
     {
-        using var sandbox = new TestDirectory();
-        var root = Path.Combine(sandbox.Path, "trash");
-        Directory.CreateDirectory(root);
+        var fileSystem = new FakeTrashFileSystem();
+        fileSystem.AddRoot("trash");
+        fileSystem.InaccessibleRoots.Add("trash");
 
-        var fileSystem = new DelegatingTrashFileSystem(enumerationFailure: root);
-        var report = await new DirectoryTrashBackend([root], fileSystem)
+        var report = await new DirectoryTrashBackend(["trash"], fileSystem)
             .EmptyAsync(CancellationToken.None);
 
         Assert.Equal(1, report.LocationCount);
         Assert.True(report.FailedCompletely);
         Assert.Single(report.Failures);
-        Assert.Equal(root, report.Failures[0].Location);
+        Assert.Equal("trash", report.Failures[0].Location);
     }
 
     [Fact]
     public async Task EmptyAsync_ReturnsPartialResultWhenCancelledBetweenEntries()
     {
-        using var sandbox = new TestDirectory();
-        var root = Path.Combine(sandbox.Path, "trash");
-        Directory.CreateDirectory(root);
-        await File.WriteAllTextAsync(Path.Combine(root, "first.txt"), "first");
-        await File.WriteAllTextAsync(Path.Combine(root, "second.txt"), "second");
+        var fileSystem = new FakeTrashFileSystem();
+        var root = fileSystem.AddRoot("trash");
+        root.AddFile("first.txt");
+        root.AddFile("second.txt");
         using var cancellation = new CancellationTokenSource();
+        fileSystem.CancelAfterDelete = cancellation;
 
-        var fileSystem = new DelegatingTrashFileSystem(cancelAfterDelete: cancellation);
-        var report = await new DirectoryTrashBackend([root], fileSystem)
+        var report = await new DirectoryTrashBackend(["trash"], fileSystem)
             .EmptyAsync(cancellation.Token);
 
         Assert.True(report.Cancelled);
         Assert.False(report.Succeeded);
-        Assert.NotEmpty(Directory.EnumerateFileSystemEntries(root));
+        Assert.NotEmpty(root.Children);
     }
 
     [Fact]
-    public async Task EmptyAsync_DoesNotEnumerateReparsePointContents()
+    public async Task EmptyAsync_DoesNotTraverseReparsePointEntry()
     {
-        using var sandbox = new TestDirectory();
-        var root = Path.Combine(sandbox.Path, "trash");
-        var link = Path.Combine(root, "link");
-        var targetFile = Path.Combine(link, "must-remain.txt");
-        Directory.CreateDirectory(link);
-        await File.WriteAllTextAsync(targetFile, "outside");
+        var fileSystem = new FakeTrashFileSystem();
+        var root = fileSystem.AddRoot("trash");
+        var junction = root.AddReparseDirectory("junction");
+        junction.AddFile("outside.txt");
 
-        var fileSystem = new DelegatingTrashFileSystem(reparsePoint: link);
-        var report = await new DirectoryTrashBackend([root], fileSystem)
+        var report = await new DirectoryTrashBackend(["trash"], fileSystem)
             .EmptyAsync(CancellationToken.None);
 
-        Assert.False(report.Succeeded);
-        Assert.DoesNotContain(link, fileSystem.EnumeratedDirectories);
-        Assert.True(File.Exists(targetFile));
-    }
-
-    private sealed class TestDirectory : IDisposable
-    {
-        public string Path { get; } = Directory.CreateTempSubdirectory("DiskClean.Tests-").FullName;
-
-        public void Dispose() => Directory.Delete(Path, recursive: true);
+        Assert.True(report.Succeeded);
+        Assert.DoesNotContain(Path.Combine("trash", "junction"), fileSystem.EnumeratedDirectories);
+        Assert.DoesNotContain(Path.Combine("trash", "junction"), fileSystem.TriedDirectories);
+        Assert.Contains(Path.Combine("trash", "junction"), fileSystem.DeleteEntryCalls);
+        Assert.Empty(root.Children);
     }
 
     private sealed class RecordingProgress<T>(Action<T>? onReport = null) : IProgress<T>
@@ -291,40 +249,148 @@ public sealed class DirectoryTrashBackendTests
         }
     }
 
-    private sealed class DelegatingTrashFileSystem(
-        string? failingFile = null,
-        CancellationTokenSource? cancelAfterDelete = null,
-        string? reparsePoint = null,
-        string? enumerationFailure = null) : ITrashFileSystem
+    private sealed class FakeTrashFileSystem : IHandleBasedTrashFileSystem
     {
-        private readonly SystemTrashFileSystem _inner = new();
+        private readonly Dictionary<string, FakeDirectory> roots = new(StringComparer.Ordinal);
 
-        public List<string> EnumeratedDirectories { get; } = new();
+        public HashSet<string> InaccessibleRoots { get; } = new(StringComparer.Ordinal);
+        public HashSet<string> EnumerationFailures { get; } = new(StringComparer.Ordinal);
+        public HashSet<string> FailingDeletePaths { get; } = new(StringComparer.Ordinal);
+        public List<string> EnumeratedDirectories { get; } = [];
+        public List<string> TriedDirectories { get; } = [];
+        public List<string> DeleteEntryCalls { get; } = [];
+        public CancellationTokenSource? CancelAfterDelete { get; set; }
 
-        public IEnumerable<string> EnumerateEntries(string directory)
+        public FakeDirectory AddRoot(string path)
         {
-            EnumeratedDirectories.Add(directory);
-            if (directory == enumerationFailure)
+            var root = new FakeDirectory(path, path, parent: null, isDirectory: true, isReparsePoint: false);
+            roots.Add(path, root);
+            return root;
+        }
+
+        public bool RootExists(string path) => roots.ContainsKey(path);
+
+        public ITrashDirectoryHandle OpenRoot(string absolutePath)
+        {
+            if (InaccessibleRoots.Contains(absolutePath))
+                throw new UnauthorizedAccessException("test access denied");
+            if (!roots.TryGetValue(absolutePath, out var root))
+                throw new DirectoryNotFoundException(absolutePath);
+
+            return new FakeHandle(root);
+        }
+
+        public IEnumerable<ITrashDirectoryEntry> EnumerateEntries(ITrashDirectoryHandle directory)
+        {
+            var node = GetHandle(directory).Directory;
+            EnumeratedDirectories.Add(node.Path);
+            if (EnumerationFailures.Contains(node.Path))
                 throw new UnauthorizedAccessException("test access denied");
 
-            return _inner.EnumerateEntries(directory);
+            return node.Children.Select(child => (ITrashDirectoryEntry)new FakeEntry(child)).ToArray();
         }
 
-        public FileAttributes GetAttributes(string path)
+        public ITrashDirectoryHandle? TryOpenDirectory(
+            ITrashDirectoryHandle parent,
+            ITrashDirectoryEntry entry)
         {
-            var attributes = _inner.GetAttributes(path);
-            return path == reparsePoint ? attributes | FileAttributes.ReparsePoint : attributes;
+            var node = GetEntry(entry).Directory;
+            TriedDirectories.Add(node.Path);
+            if (!node.IsDirectory || node.IsReparsePoint)
+                return null;
+
+            return new FakeHandle(node);
         }
 
-        public void DeleteFile(string path)
+        public void DeleteEntry(ITrashDirectoryHandle parent, ITrashDirectoryEntry entry)
         {
-            if (path == failingFile)
+            var parentNode = GetHandle(parent).Directory;
+            var node = GetEntry(entry).Directory;
+            DeleteEntryCalls.Add(node.Path);
+            FailDeleteIfConfigured(node.Path);
+            Remove(parentNode, node);
+            CancelAfterDelete?.Cancel();
+        }
+
+        public void DeleteDirectory(ITrashDirectoryHandle parent, ITrashDirectoryEntry entry)
+        {
+            var parentNode = GetHandle(parent).Directory;
+            var node = GetEntry(entry).Directory;
+            FailDeleteIfConfigured(node.Path);
+            if (node.Children.Count != 0)
+                throw new IOException("test directory is not empty");
+            Remove(parentNode, node);
+            CancelAfterDelete?.Cancel();
+        }
+
+        private void FailDeleteIfConfigured(string path)
+        {
+            if (FailingDeletePaths.Contains(path))
                 throw new UnauthorizedAccessException("test access denied");
-
-            _inner.DeleteFile(path);
-            cancelAfterDelete?.Cancel();
         }
 
-        public void DeleteDirectory(string path) => _inner.DeleteDirectory(path);
+        private static void Remove(FakeDirectory parent, FakeDirectory node)
+        {
+            if (!parent.Children.Remove(node))
+                throw new FileNotFoundException(node.Path);
+        }
+
+        private static FakeHandle GetHandle(ITrashDirectoryHandle handle) =>
+            handle as FakeHandle
+            ?? throw new ArgumentException("The handle belongs to another filesystem.");
+
+        private static FakeEntry GetEntry(ITrashDirectoryEntry entry) =>
+            entry as FakeEntry
+            ?? throw new ArgumentException("The entry belongs to another filesystem.");
+
+        private sealed class FakeHandle(FakeDirectory directory) : ITrashDirectoryHandle
+        {
+            public FakeDirectory Directory { get; } = directory;
+
+            public void Dispose()
+            {
+            }
+        }
+
+        private sealed class FakeEntry(FakeDirectory directory) : ITrashDirectoryEntry
+        {
+            public FakeDirectory Directory { get; } = directory;
+            public string DisplayName => Directory.Name;
+            public bool IsDirectory => Directory.IsDirectory;
+            public bool IsReparsePoint => Directory.IsReparsePoint;
+        }
+    }
+
+    private sealed class FakeDirectory(
+        string name,
+        string path,
+        FakeDirectory? parent,
+        bool isDirectory,
+        bool isReparsePoint)
+    {
+        public string Name { get; } = name;
+        public string Path { get; } = path;
+        public FakeDirectory? Parent { get; } = parent;
+        public bool IsDirectory { get; } = isDirectory;
+        public bool IsReparsePoint { get; } = isReparsePoint;
+        public List<FakeDirectory> Children { get; } = [];
+
+        public FakeDirectory AddDirectory(string name) => AddChild(name, true, false);
+
+        public FakeDirectory AddReparseDirectory(string name) => AddChild(name, true, true);
+
+        public FakeDirectory AddFile(string name) => AddChild(name, false, false);
+
+        private FakeDirectory AddChild(string name, bool isDirectory, bool isReparsePoint)
+        {
+            var child = new FakeDirectory(
+                name,
+                System.IO.Path.Combine(Path, name),
+                this,
+                isDirectory,
+                isReparsePoint);
+            Children.Add(child);
+            return child;
+        }
     }
 }

@@ -2,29 +2,9 @@ using DiskClean.Models;
 
 namespace DiskClean.Services;
 
-internal interface ITrashFileSystem
-{
-    IEnumerable<string> EnumerateEntries(string directory);
-    FileAttributes GetAttributes(string path);
-    void DeleteFile(string path);
-    void DeleteDirectory(string path);
-}
-
-internal sealed class SystemTrashFileSystem : ITrashFileSystem
-{
-    public IEnumerable<string> EnumerateEntries(string directory) =>
-        Directory.EnumerateFileSystemEntries(directory);
-
-    public FileAttributes GetAttributes(string path) => File.GetAttributes(path);
-
-    public void DeleteFile(string path) => File.Delete(path);
-
-    public void DeleteDirectory(string path) => Directory.Delete(path);
-}
-
 internal sealed class DirectoryTrashBackend(
     IReadOnlyList<string> roots,
-    ITrashFileSystem fileSystem,
+    IHandleBasedTrashFileSystem fileSystem,
     bool supportsCancellation = true) : ITrashBackend
 {
     public bool SupportsCancellation => supportsCancellation;
@@ -53,7 +33,7 @@ internal sealed class DirectoryTrashBackend(
 
         try
         {
-            foreach (var root in roots)
+            foreach (string root in roots)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 totalEntryCount += CountRoot(
@@ -79,75 +59,74 @@ internal sealed class DirectoryTrashBackend(
 
         reporter.BeginDeletion(countComplete ? totalEntryCount : null);
 
-        foreach (var root in roots)
+        foreach (string root in roots)
         {
-            bool locationCounted = false;
             var locationFailures = new HashSet<TrashCleanupFailure>();
+            ITrashDirectoryHandle rootHandle;
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
-
-                FileAttributes attributes;
-                try
-                {
-                    attributes = fileSystem.GetAttributes(root);
-                }
-                catch (FileNotFoundException)
-                {
-                    continue;
-                }
-                catch (DirectoryNotFoundException)
-                {
-                    continue;
-                }
-
-                locationCount++;
-                locationCounted = true;
-                if ((attributes & FileAttributes.ReparsePoint) != 0)
-                {
-                    RecordFailure(
-                        failures,
-                        reportedFailures,
-                        locationFailures,
-                        root,
-                        "拒绝跟随废纸篓根目录上的符号链接或重解析点");
-                    continue;
-                }
-                if ((attributes & FileAttributes.Directory) == 0)
-                {
-                    RecordFailure(
-                        failures,
-                        reportedFailures,
-                        locationFailures,
-                        root,
-                        "标准废纸篓路径不是目录");
-                    continue;
-                }
-
-                EmptyRoot(
-                    root,
-                    failures,
-                    reportedFailures,
-                    locationFailures,
-                    ref deletedEntryCount,
-                    ref processedEntryCount,
-                    totalEntryCount: countComplete ? totalEntryCount : null,
-                    ref snapshotMismatch,
-                    reporter,
-                    cancellationToken);
-                if (locationFailures.Count == 0)
-                    completedLocationCount++;
+                rootHandle = fileSystem.OpenRoot(root);
+            }
+            catch (FileNotFoundException)
+            {
+                continue;
+            }
+            catch (DirectoryNotFoundException)
+            {
+                continue;
             }
             catch (OperationCanceledException)
             {
                 cancelled = true;
                 break;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+            catch (Exception exception) when (IsFileSystemException(exception))
             {
-                if (!locationCounted)
-                    locationCount++;
-                RecordFailure(failures, reportedFailures, locationFailures, root, ex.Message);
+                locationCount++;
+                RecordFailure(
+                    failures,
+                    reportedFailures,
+                    locationFailures,
+                    root,
+                    exception.Message);
+                continue;
+            }
+
+            locationCount++;
+            using (rootHandle)
+            {
+                try
+                {
+                    EmptyRoot(
+                        root,
+                        rootHandle,
+                        failures,
+                        reportedFailures,
+                        locationFailures,
+                        ref deletedEntryCount,
+                        ref processedEntryCount,
+                        countComplete ? totalEntryCount : null,
+                        ref snapshotMismatch,
+                        reporter,
+                        cancellationToken);
+                    if (locationFailures.Count == 0)
+                        completedLocationCount++;
+                }
+                catch (OperationCanceledException)
+                {
+                    cancelled = true;
+                    break;
+                }
+                catch (Exception exception) when (IsFileSystemException(exception))
+                {
+                    RecordFailure(
+                        failures,
+                        reportedFailures,
+                        locationFailures,
+                        root,
+                        exception.Message);
+                }
             }
         }
 
@@ -177,10 +156,10 @@ internal sealed class DirectoryTrashBackend(
         List<TrashCleanupFailure> failures,
         HashSet<TrashCleanupFailure> reportedFailures)
     {
-        FileAttributes attributes;
+        ITrashDirectoryHandle rootHandle;
         try
         {
-            attributes = fileSystem.GetAttributes(root);
+            rootHandle = fileSystem.OpenRoot(root);
         }
         catch (FileNotFoundException)
         {
@@ -190,94 +169,124 @@ internal sealed class DirectoryTrashBackend(
         {
             return 0;
         }
-        catch (Exception ex) when (IsFileSystemException(ex))
+        catch (Exception exception) when (IsFileSystemException(exception))
         {
             countComplete = false;
-            RecordFailure(failures, reportedFailures, null, root, ex.Message);
+            RecordFailure(failures, reportedFailures, null, root, exception.Message);
             return 0;
         }
 
-        if ((attributes & (FileAttributes.ReparsePoint | FileAttributes.Directory))
-            != FileAttributes.Directory)
+        using (rootHandle)
         {
-            countComplete = false;
-            return 0;
-        }
-
-        var stack = new Stack<CountingFrame>();
-        long countedEntries = 0;
-        try
-        {
+            var stack = new Stack<CountingFrame>();
+            long countedEntries = 0;
             try
             {
-                stack.Push(new CountingFrame(
-                    root,
-                    fileSystem.EnumerateEntries(root).GetEnumerator()));
-            }
-            catch (Exception ex) when (IsFileSystemException(ex))
-            {
-                countComplete = false;
-                RecordFailure(failures, reportedFailures, null, root, ex.Message);
-                return 0;
-            }
-
-            while (stack.Count > 0)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var frame = stack.Peek();
-                bool hasEntry;
                 try
                 {
-                    hasEntry = frame.Entries.MoveNext();
+                    stack.Push(new CountingFrame(
+                        root,
+                        rootHandle,
+                        fileSystem.EnumerateEntries(rootHandle).GetEnumerator(),
+                        ownsHandle: false));
                 }
-                catch (Exception ex) when (IsFileSystemException(ex))
+                catch (Exception exception) when (IsFileSystemException(exception))
                 {
                     countComplete = false;
-                    RecordFailure(failures, reportedFailures, null, frame.Path, ex.Message);
-                    stack.Pop().Entries.Dispose();
-                    continue;
+                    RecordFailure(failures, reportedFailures, null, root, exception.Message);
+                    return 0;
                 }
 
-                if (!hasEntry)
+                while (stack.Count > 0)
                 {
-                    stack.Pop().Entries.Dispose();
-                    continue;
-                }
-
-                var entry = frame.Entries.Current;
-                countedEntries++;
-                scannedEntryCount++;
-                reporter.ReportCounting(scannedEntryCount);
-
-                try
-                {
-                    var entryAttributes = fileSystem.GetAttributes(entry);
-                    if ((entryAttributes & (FileAttributes.Directory | FileAttributes.ReparsePoint))
-                        == FileAttributes.Directory)
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var frame = stack.Peek();
+                    bool hasEntry;
+                    try
                     {
+                        hasEntry = frame.Entries.MoveNext();
+                    }
+                    catch (Exception exception) when (IsFileSystemException(exception))
+                    {
+                        countComplete = false;
+                        RecordFailure(
+                            failures,
+                            reportedFailures,
+                            null,
+                            frame.Path,
+                            exception.Message);
+                        stack.Pop().Dispose();
+                        continue;
+                    }
+
+                    if (!hasEntry)
+                    {
+                        stack.Pop().Dispose();
+                        continue;
+                    }
+
+                    var entry = frame.Entries.Current;
+                    string entryPath = CombineDisplayPath(frame.Path, entry.DisplayName);
+                    countedEntries++;
+                    scannedEntryCount++;
+                    reporter.ReportCounting(scannedEntryCount);
+
+                    if (!entry.IsDirectory || entry.IsReparsePoint)
+                        continue;
+
+                    ITrashDirectoryHandle? childHandle = null;
+                    try
+                    {
+                        childHandle = fileSystem.TryOpenDirectory(frame.Handle, entry);
+                        if (childHandle is null)
+                        {
+                            countComplete = false;
+                            RecordFailure(
+                                failures,
+                                reportedFailures,
+                                null,
+                                entryPath,
+                                "无法安全打开目录进行统计");
+                            continue;
+                        }
+
+                        var childEntries = fileSystem.EnumerateEntries(childHandle).GetEnumerator();
                         stack.Push(new CountingFrame(
-                            entry,
-                            fileSystem.EnumerateEntries(entry).GetEnumerator()));
+                            entryPath,
+                            childHandle,
+                            childEntries,
+                            ownsHandle: true));
+                        childHandle = null;
+                    }
+                    catch (Exception exception) when (IsFileSystemException(exception))
+                    {
+                        countComplete = false;
+                        RecordFailure(
+                            failures,
+                            reportedFailures,
+                            null,
+                            entryPath,
+                            exception.Message);
+                    }
+                    finally
+                    {
+                        childHandle?.Dispose();
                     }
                 }
-                catch (Exception ex) when (IsFileSystemException(ex))
-                {
-                    countComplete = false;
-                    RecordFailure(failures, reportedFailures, null, entry, ex.Message);
-                }
             }
-        }
-        finally
-        {
-            while (stack.Count > 0)
-                stack.Pop().Entries.Dispose();
-        }
+            finally
+            {
+                while (stack.Count > 0)
+                    stack.Pop().Dispose();
+            }
 
-        return countedEntries;
+            return countedEntries;
+        }
     }
 
     private void EmptyRoot(
         string root,
+        ITrashDirectoryHandle rootHandle,
         List<TrashCleanupFailure> failures,
         HashSet<TrashCleanupFailure> reportedFailures,
         HashSet<TrashCleanupFailure> locationFailures,
@@ -293,8 +302,11 @@ internal sealed class DirectoryTrashBackend(
         {
             stack.Push(new DirectoryFrame(
                 root,
-                fileSystem.EnumerateEntries(root).GetEnumerator(),
-                isRoot: true));
+                rootHandle,
+                entry: null,
+                fileSystem.EnumerateEntries(rootHandle).GetEnumerator(),
+                isRoot: true,
+                ownsHandle: false));
 
             while (stack.Count > 0)
             {
@@ -310,14 +322,14 @@ internal sealed class DirectoryTrashBackend(
                 {
                     throw;
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+                catch (Exception exception) when (IsFileSystemException(exception))
                 {
                     RecordFailure(
                         failures,
                         reportedFailures,
                         locationFailures,
                         frame.Path,
-                        ex.Message);
+                        exception.Message);
                     frame.HasFailure = true;
                     hasEntry = false;
                 }
@@ -325,102 +337,131 @@ internal sealed class DirectoryTrashBackend(
                 if (!hasEntry)
                 {
                     stack.Pop();
-                    frame.Entries.Dispose();
-                    if (!frame.IsRoot && !frame.HasFailure)
-                    {
-                        try
-                        {
-                            fileSystem.DeleteDirectory(frame.Path);
-                            deletedEntryCount++;
-                        }
-                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
-                        {
-                            RecordFailure(
-                                failures,
-                                reportedFailures,
-                                locationFailures,
-                                frame.Path,
-                                ex.Message);
-                            frame.HasFailure = true;
-                        }
-                    }
-
+                    frame.Dispose();
                     if (!frame.IsRoot)
                     {
+                        var parent = stack.Peek();
+                        if (!frame.HasFailure)
+                        {
+                            try
+                            {
+                                fileSystem.DeleteDirectory(parent.Handle, frame.Entry!);
+                                deletedEntryCount++;
+                            }
+                            catch (OperationCanceledException)
+                            {
+                                throw;
+                            }
+                            catch (Exception exception) when (IsFileSystemException(exception))
+                            {
+                                RecordFailure(
+                                    failures,
+                                    reportedFailures,
+                                    locationFailures,
+                                    frame.Path,
+                                    exception.Message);
+                                frame.HasFailure = true;
+                            }
+                        }
+
                         ReportProcessedEntry(
                             ref processedEntryCount,
                             totalEntryCount,
                             ref snapshotMismatch,
                             reporter);
+                        if (frame.HasFailure)
+                            parent.HasFailure = true;
                     }
 
-                    if (frame.HasFailure && stack.Count > 0)
-                        stack.Peek().HasFailure = true;
                     continue;
                 }
 
                 var entry = frame.Entries.Current;
+                string entryPath = CombineDisplayPath(frame.Path, entry.DisplayName);
+                if (entry.IsDirectory && !entry.IsReparsePoint)
+                {
+                    ITrashDirectoryHandle? childHandle = null;
+                    try
+                    {
+                        childHandle = fileSystem.TryOpenDirectory(frame.Handle, entry);
+                        if (childHandle is null)
+                        {
+                            throw new IOException("拒绝遍历无法安全打开的目录");
+                        }
+
+                        var childEntries = fileSystem.EnumerateEntries(childHandle).GetEnumerator();
+                        stack.Push(new DirectoryFrame(
+                            entryPath,
+                            childHandle,
+                            entry,
+                            childEntries,
+                            isRoot: false,
+                            ownsHandle: true));
+                        childHandle = null;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                    catch (Exception exception) when (IsFileSystemException(exception))
+                    {
+                        RecordFailure(
+                            failures,
+                            reportedFailures,
+                            locationFailures,
+                            entryPath,
+                            exception.Message);
+                        frame.HasFailure = true;
+                        ReportProcessedEntry(
+                            ref processedEntryCount,
+                            totalEntryCount,
+                            ref snapshotMismatch,
+                            reporter);
+                    }
+                    finally
+                    {
+                        childHandle?.Dispose();
+                    }
+
+                    continue;
+                }
+
                 try
                 {
-                    var attributes = fileSystem.GetAttributes(entry);
-                    if ((attributes & FileAttributes.ReparsePoint) != 0)
-                    {
-                        if ((attributes & FileAttributes.Directory) != 0)
-                            fileSystem.DeleteDirectory(entry);
-                        else
-                            fileSystem.DeleteFile(entry);
-                        deletedEntryCount++;
-                        ReportProcessedEntry(
-                            ref processedEntryCount,
-                            totalEntryCount,
-                            ref snapshotMismatch,
-                            reporter);
-                    }
-                    else if ((attributes & FileAttributes.Directory) != 0)
-                    {
-                        stack.Push(new DirectoryFrame(
-                            entry,
-                            fileSystem.EnumerateEntries(entry).GetEnumerator(),
-                            isRoot: false));
-                    }
-                    else
-                    {
-                        fileSystem.DeleteFile(entry);
-                        deletedEntryCount++;
-                        ReportProcessedEntry(
-                            ref processedEntryCount,
-                            totalEntryCount,
-                            ref snapshotMismatch,
-                            reporter);
-                    }
+                    fileSystem.DeleteEntry(frame.Handle, entry);
+                    deletedEntryCount++;
                 }
                 catch (OperationCanceledException)
                 {
                     throw;
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+                catch (Exception exception) when (IsFileSystemException(exception))
                 {
                     RecordFailure(
                         failures,
                         reportedFailures,
                         locationFailures,
-                        entry,
-                        ex.Message);
+                        entryPath,
+                        exception.Message);
                     frame.HasFailure = true;
-                    ReportProcessedEntry(
-                        ref processedEntryCount,
-                        totalEntryCount,
-                        ref snapshotMismatch,
-                        reporter);
                 }
+
+                ReportProcessedEntry(
+                    ref processedEntryCount,
+                    totalEntryCount,
+                    ref snapshotMismatch,
+                    reporter);
             }
         }
         finally
         {
             while (stack.Count > 0)
-                stack.Pop().Entries.Dispose();
+                stack.Pop().Dispose();
         }
     }
+
+    private static string CombineDisplayPath(string parent, string name) =>
+        Path.Combine(parent, name);
 
     private static bool IsFileSystemException(Exception exception) =>
         exception is IOException or UnauthorizedAccessException or NotSupportedException;
@@ -455,20 +496,56 @@ internal sealed class DirectoryTrashBackend(
         reporter.ReportDeletion(processedEntryCount);
     }
 
-    private sealed class CountingFrame(string path, IEnumerator<string> entries)
+    private sealed class CountingFrame(
+        string path,
+        ITrashDirectoryHandle handle,
+        IEnumerator<ITrashDirectoryEntry> entries,
+        bool ownsHandle)
     {
         public string Path { get; } = path;
-        public IEnumerator<string> Entries { get; } = entries;
+        public ITrashDirectoryHandle Handle { get; } = handle;
+        public IEnumerator<ITrashDirectoryEntry> Entries { get; } = entries;
+
+        public void Dispose()
+        {
+            try
+            {
+                Entries.Dispose();
+            }
+            finally
+            {
+                if (ownsHandle)
+                    Handle.Dispose();
+            }
+        }
     }
 
     private sealed class DirectoryFrame(
         string path,
-        IEnumerator<string> entries,
-        bool isRoot)
+        ITrashDirectoryHandle handle,
+        ITrashDirectoryEntry? entry,
+        IEnumerator<ITrashDirectoryEntry> entries,
+        bool isRoot,
+        bool ownsHandle)
     {
         public string Path { get; } = path;
-        public IEnumerator<string> Entries { get; } = entries;
+        public ITrashDirectoryHandle Handle { get; } = handle;
+        public ITrashDirectoryEntry? Entry { get; } = entry;
+        public IEnumerator<ITrashDirectoryEntry> Entries { get; } = entries;
         public bool IsRoot { get; } = isRoot;
         public bool HasFailure { get; set; }
+
+        public void Dispose()
+        {
+            try
+            {
+                Entries.Dispose();
+            }
+            finally
+            {
+                if (ownsHandle)
+                    Handle.Dispose();
+            }
+        }
     }
 }
