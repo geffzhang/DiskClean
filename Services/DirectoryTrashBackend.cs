@@ -244,16 +244,7 @@ internal sealed class DirectoryTrashBackend(
                     {
                         childHandle = fileSystem.TryOpenDirectory(frame.Handle, entry);
                         if (childHandle is null)
-                        {
-                            countComplete = false;
-                            RecordFailure(
-                                failures,
-                                reportedFailures,
-                                null,
-                                entryPath,
-                                "无法安全打开目录进行统计");
                             continue;
-                        }
 
                         var childEntries = fileSystem.EnumerateEntries(childHandle).GetEnumerator();
                         stack.Push(new CountingFrame(
@@ -391,7 +382,14 @@ internal sealed class DirectoryTrashBackend(
                         childHandle = fileSystem.TryOpenDirectory(frame.Handle, entry);
                         if (childHandle is null)
                         {
-                            throw new IOException("拒绝遍历无法安全打开的目录");
+                            fileSystem.DeleteEntry(frame.Handle, entry);
+                            deletedEntryCount++;
+                            ReportProcessedEntry(
+                                ref processedEntryCount,
+                                totalEntryCount,
+                                ref snapshotMismatch,
+                                reporter);
+                            continue;
                         }
 
                         var childEntries = fileSystem.EnumerateEntries(childHandle).GetEnumerator();

@@ -258,6 +258,22 @@ public sealed class DirectoryTrashBackendTests
         Assert.Empty(root.Children);
     }
 
+    [Fact]
+    public async Task EmptyAsync_DeletesEntryWhenSafeDirectoryOpenFindsNoDirectory()
+    {
+        var fileSystem = new FakeTrashFileSystem();
+        var root = fileSystem.AddRoot("trash");
+        root.AddFile("unknown-type.txt");
+        fileSystem.UnknownTypePaths.Add(Path.Combine("trash", "unknown-type.txt"));
+
+        var report = await new DirectoryTrashBackend(["trash"], fileSystem)
+            .EmptyAsync(CancellationToken.None);
+
+        Assert.True(report.Succeeded);
+        Assert.Empty(root.Children);
+        Assert.Contains(Path.Combine("trash", "unknown-type.txt"), fileSystem.DeleteEntryCalls);
+    }
+
     private sealed class RecordingProgress<T>(Action<T>? onReport = null) : IProgress<T>
     {
         public List<T> Items { get; } = [];
@@ -276,6 +292,7 @@ public sealed class DirectoryTrashBackendTests
         public HashSet<string> InaccessibleRoots { get; } = new(StringComparer.Ordinal);
         public HashSet<string> EnumerationFailures { get; } = new(StringComparer.Ordinal);
         public HashSet<string> FailingDeletePaths { get; } = new(StringComparer.Ordinal);
+        public HashSet<string> UnknownTypePaths { get; } = new(StringComparer.Ordinal);
         public List<string> EnumeratedDirectories { get; } = [];
         public List<string> TriedDirectories { get; } = [];
         public List<string> DeleteEntryCalls { get; } = [];
@@ -307,7 +324,9 @@ public sealed class DirectoryTrashBackendTests
             if (EnumerationFailures.Contains(node.Path))
                 throw new UnauthorizedAccessException("test access denied");
 
-            return node.Children.Select(child => (ITrashDirectoryEntry)new FakeEntry(child)).ToArray();
+            return node.Children
+                .Select(child => (ITrashDirectoryEntry)new FakeEntry(child, this))
+                .ToArray();
         }
 
         public ITrashDirectoryHandle? TryOpenDirectory(
@@ -372,11 +391,14 @@ public sealed class DirectoryTrashBackendTests
             }
         }
 
-        private sealed class FakeEntry(FakeDirectory directory) : ITrashDirectoryEntry
+        private sealed class FakeEntry(FakeDirectory directory, FakeTrashFileSystem fileSystem)
+            : ITrashDirectoryEntry
         {
             public FakeDirectory Directory { get; } = directory;
+            private FakeTrashFileSystem FileSystem { get; } = fileSystem;
             public string DisplayName => Directory.Name;
-            public bool IsDirectory => Directory.IsDirectory;
+            public bool IsDirectory =>
+                Directory.IsDirectory || FileSystem.UnknownTypePaths.Contains(Directory.Path);
             public bool IsReparsePoint => Directory.IsReparsePoint;
         }
     }
