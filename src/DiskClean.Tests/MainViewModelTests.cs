@@ -65,4 +65,18 @@ public sealed class MainViewModelTests
 
         Assert.Equal("清空回收站已取消，已删除 12 项", status);
     }
+
+    [Fact]
+    public void WorkspaceRoot_ResolvesRepositoryRootAfterProjectsMoveUnderSrc()
+    {
+        var directory = new DirectoryInfo(AppContext.BaseDirectory);
+        while (directory is not null
+            && !File.Exists(Path.Combine(directory.FullName, "DiskClean.slnx")))
+        {
+            directory = directory.Parent;
+        }
+
+        Assert.NotNull(directory);
+        Assert.Equal(directory.FullName, MainViewModel.WorkspaceRoot);
+    }
 }

@@ -24,12 +24,12 @@
 ```bash
 dotnet restore
 dotnet build
-dotnet run
+dotnet run --project src/DiskClean/DiskClean.csproj
 ```
 
 ## 发布
 
-配置文件位于 `Properties/PublishProfiles/`：
+配置文件位于 `src/DiskClean/Properties/PublishProfiles/`：
 
 | Profile | 目标 | 说明 |
 | --- | --- | --- |
@@ -38,9 +38,9 @@ dotnet run
 | `NativeAOT-macOS` | osx-arm64 | **必须在 Mac 主机编译**，NativeAOT 不支持跨平台编译 |
 
 ```bash
-dotnet publish -r win-x64  -c Release -p:PublishAot=true       -o publish/aot
-dotnet publish -r osx-arm64 -c Release --self-contained true    -o publish/osx-arm64
-dotnet publish -r osx-x64   -c Release --self-contained true    -o publish/osx-x64
+dotnet publish src/DiskClean/DiskClean.csproj -r win-x64  -c Release -p:PublishAot=true       -o publish/aot
+dotnet publish src/DiskClean/DiskClean.csproj -r osx-arm64 -c Release --self-contained true    -o publish/osx-arm64
+dotnet publish src/DiskClean/DiskClean.csproj -r osx-x64   -c Release --self-contained true    -o publish/osx-x64
 ```
 
 Windows 上编译 NativeAOT 需要 MSVC 链接器与 Windows SDK 导入库；若环境没有独立 Windows SDK，可显式设置 `LIB` 指向 Visual Studio 自带的 `ScopeCppSDK/vc15/SDK/lib` 与 `vc15/VC/lib`。
@@ -60,16 +60,12 @@ Windows 上编译 NativeAOT 需要 MSVC 链接器与 Windows SDK 导入库；若
 | Win32 manifest | 仅 win-* RID 注入 | 不注入 | 不注入 |
 | 打开目录 | `explorer.exe` | `open` | `xdg-open` |
 
-平台差异统一收敛在 `Services/PlatformInfo.cs`；清理执行器按模式分派到 `RecycleBin`（可恢复）或 `PermanentDelete`（永久删除）。
+平台差异统一收敛在 `src/DiskClean/Services/PlatformInfo.cs`；清理执行器按模式分派到 `RecycleBin`（可恢复）或 `PermanentDelete`（永久删除）。
 
 ## 目录结构
 
-- `Services/` — 扫描、重复检测、保护规则、清理执行、回收站、平台适配、报告导出
-- `ViewModels/` — 主窗口与列表项视图模型、命令
-- `Views/` — 最终确认对话框
-- `Models/` — 扫描与清理数据结构
-- `Assets/` — Logo 矢量源与多尺寸图标
-- `Properties/PublishProfiles/` — 各平台发布配置
+- `src/DiskClean/` — 应用源码、资源、平台适配和发布配置
+- `src/DiskClean.Tests/` — 自动化测试
 
 ## 运行日志
 

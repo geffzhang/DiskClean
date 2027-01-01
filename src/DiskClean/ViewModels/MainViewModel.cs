@@ -1072,7 +1072,7 @@ public sealed class MainViewModel : ViewModelBase
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null)
         {
-            if (File.Exists(Path.Combine(dir.FullName, "DiskClean.csproj")))
+            if (File.Exists(Path.Combine(dir.FullName, "DiskClean.slnx")))
                 return dir.FullName;
             dir = dir.Parent;
         }

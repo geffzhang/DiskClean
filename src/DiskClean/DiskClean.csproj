@@ -30,10 +30,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Compile Remove="DiskClean.Tests\**\*.cs" />
-  </ItemGroup>
-
-  <ItemGroup>
     <PackageReference Include="AtomUI.Controls" Version="6.2.12" />
     <PackageReference Include="AtomUI.Desktop.Controls" Version="6.2.12" />
     <PackageReference Include="Avalonia" Version="12.1.5" />
