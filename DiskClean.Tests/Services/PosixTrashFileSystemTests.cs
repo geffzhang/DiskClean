@@ -78,6 +78,23 @@ public sealed class PosixTrashFileSystemTests
         Assert.False(File.Exists(Path.Combine(movedTrash, "original.txt")));
     }
 
+    [Fact]
+    public void TryOpenDirectory_RejectsNestedProcMount()
+    {
+        if (!OperatingSystem.IsLinux())
+            return;
+
+        var fileSystem = new PosixTrashFileSystem();
+        using var root = fileSystem.OpenRoot("/");
+        var procEntry = Assert.Single(
+            fileSystem.EnumerateEntries(root),
+            entry => entry.DisplayName == "proc");
+
+        using var procMount = fileSystem.TryOpenDirectory(root, procEntry);
+
+        Assert.Null(procMount);
+    }
+
     private sealed class TestDirectory : IDisposable
     {
         public string Path { get; } = Directory.CreateTempSubdirectory("DiskClean.Tests-").FullName;

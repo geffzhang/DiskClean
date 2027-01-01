@@ -14,6 +14,8 @@ internal sealed class PosixTrashFileSystem : IHandleBasedTrashFileSystem
     private const int MacONoFollow = 0x100;
     private const int MacOCloseOnExec = 0x1000000;
     private const int MacAtRemoveDirectory = 0x80;
+    private const long LinuxOpenAt2SystemCall = 437;
+    private const ulong LinuxResolveNoXdev = 0x01;
     private const byte DirectoryType = 4;
     private const byte SymbolicLinkType = 10;
     private const byte UnknownType = 0;
@@ -32,9 +34,12 @@ internal sealed class PosixTrashFileSystem : IHandleBasedTrashFileSystem
                     root,
                     EncodePathComponent(component),
                     DirectoryOpenFlags);
-                    root.Dispose();
+                root.Dispose();
                 root = next;
             }
+
+            if (OperatingSystem.IsMacOS())
+                root.RootDeviceId = GetMacDeviceId(root);
 
             return root;
         }
@@ -57,15 +62,29 @@ internal sealed class PosixTrashFileSystem : IHandleBasedTrashFileSystem
     {
         var parentHandle = GetHandle(parent);
         var posixEntry = GetEntry(entry);
-        int fileDescriptor = OpenAtNative(
+        int fileDescriptor = OpenDirectoryAtNative(
             parentHandle.FileDescriptor,
-            Terminate(posixEntry.NameBytes),
-            DirectoryOpenFlags);
+            Terminate(posixEntry.NameBytes));
         if (fileDescriptor >= 0)
-            return new PosixDirectoryHandle(fileDescriptor);
+        {
+            var child = new PosixDirectoryHandle(fileDescriptor)
+            {
+                RootDeviceId = parentHandle.RootDeviceId
+            };
+            if (OperatingSystem.IsMacOS()
+                && GetMacDeviceId(child) != parentHandle.RootDeviceId)
+            {
+                child.Dispose();
+                return null;
+            }
+
+            return child;
+        }
 
         int error = GetErrno();
-        if (error == NotDirectoryError || error == TooManySymbolicLinksError)
+        if (error == NotDirectoryError
+            || error == TooManySymbolicLinksError
+            || error == CrossDeviceError)
             return null;
 
         throw CreateException("openat directory", posixEntry.DisplayName, error);
@@ -184,6 +203,45 @@ internal sealed class PosixTrashFileSystem : IHandleBasedTrashFileSystem
         return new PosixDirectoryHandle(fileDescriptor);
     }
 
+    private static int OpenDirectoryAtNative(int directoryFileDescriptor, byte[] name)
+    {
+        if (!OperatingSystem.IsLinux())
+        {
+            return OpenAtNative(
+                directoryFileDescriptor,
+                name,
+                DirectoryOpenFlags);
+        }
+
+        var how = new OpenHow
+        {
+            Flags = unchecked((uint)DirectoryOpenFlags),
+            Resolve = LinuxResolveNoXdev
+        };
+        long result = SyscallOpenAt2Native(
+            LinuxOpenAt2SystemCall,
+            directoryFileDescriptor,
+            name,
+            ref how,
+            checked((nuint)Marshal.SizeOf<OpenHow>()));
+        return checked((int)result);
+    }
+
+    private static int GetMacDeviceId(PosixDirectoryHandle handle)
+    {
+        IntPtr statBuffer = Marshal.AllocHGlobal(256);
+        try
+        {
+            if (FStatNative(handle.FileDescriptor, statBuffer) != 0)
+                throw CreateException("fstat directory", ".", GetErrno());
+            return Marshal.ReadInt32(statBuffer);
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(statBuffer);
+        }
+    }
+
     private static PosixDirectoryHandle OpenAt(
         PosixDirectoryHandle parent,
         byte[] name,
@@ -264,10 +322,17 @@ internal sealed class PosixTrashFileSystem : IHandleBasedTrashFileSystem
     private const int AccessDeniedError = 13;
     private const int OperationNotPermittedError = 1;
     private const int NoEntryError = 2;
+    private const int CrossDeviceError = 18;
+    private const int FunctionNotImplementedError = 38;
 
     private static Exception CreateException(string operation, string path, int error)
     {
         string message = $"{operation} failed for '{path}' with errno {error}.";
+        if (OperatingSystem.IsLinux() && error == FunctionNotImplementedError)
+        {
+            return new PlatformNotSupportedException(
+                $"{message} Linux openat2 support is required for mount-safe traversal.");
+        }
         if (error is AccessDeniedError or OperationNotPermittedError)
             return new UnauthorizedAccessException(message);
         if (error == NoEntryError)
@@ -297,6 +362,17 @@ internal sealed class PosixTrashFileSystem : IHandleBasedTrashFileSystem
     [DllImport("libc", EntryPoint = "openat", SetLastError = true)]
     private static extern int OpenAtNative(int directoryFileDescriptor, byte[] path, int flags);
 
+    [DllImport("libc", EntryPoint = "syscall", SetLastError = true)]
+    private static extern long SyscallOpenAt2Native(
+        long systemCallNumber,
+        int directoryFileDescriptor,
+        byte[] path,
+        ref OpenHow how,
+        nuint size);
+
+    [DllImport("libc", EntryPoint = "fstat", SetLastError = true)]
+    private static extern int FStatNative(int fileDescriptor, IntPtr statBuffer);
+
     [DllImport("libc", EntryPoint = "unlinkat", SetLastError = true)]
     private static extern int UnlinkAtNative(int directoryFileDescriptor, byte[] path, int flags);
 
@@ -317,6 +393,14 @@ internal sealed class PosixTrashFileSystem : IHandleBasedTrashFileSystem
 
     [DllImport("libc", EntryPoint = "__error")]
     private static extern IntPtr GetMacErrnoLocationNative();
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct OpenHow
+    {
+        public ulong Flags;
+        public ulong Mode;
+        public ulong Resolve;
+    }
 
     private sealed class PosixTrashDirectoryEntry(
         byte[] nameBytes,
@@ -339,6 +423,7 @@ internal sealed class PosixTrashFileSystem : IHandleBasedTrashFileSystem
         }
 
         public int FileDescriptor => checked((int)handle);
+        public int? RootDeviceId { get; set; }
         public override bool IsInvalid => handle == new IntPtr(-1);
 
         protected override bool ReleaseHandle() => CloseNative((int)handle) == 0;
