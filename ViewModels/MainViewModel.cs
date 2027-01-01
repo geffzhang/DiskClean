@@ -573,7 +573,9 @@ public sealed class MainViewModel : ViewModelBase
                 _trashCleanupCts?.Token ?? CancellationToken.None).ConfigureAwait(true);
 
             if (report.Cancelled)
-                StatusText = $"清空{PlatformInfo.TrashShortName}已取消，部分内容可能已删除";
+                StatusText = FormatTrashCancellationStatus(
+                    PlatformInfo.TrashShortName,
+                    report.DeletedEntryCount);
             else if (!report.HasLocations)
                 StatusText = $"未找到当前用户可访问的标准{PlatformInfo.TrashShortName}位置";
             else if (report.Failures.Count == 0)
@@ -612,6 +614,9 @@ public sealed class MainViewModel : ViewModelBase
             RefreshCommands();
         }
     }
+
+    internal static string FormatTrashCancellationStatus(string trashShortName, long deletedEntryCount) =>
+        $"清空{trashShortName}已取消，已删除 {deletedEntryCount} 项";
 
     private async Task ExecuteCleanupAsync()
     {

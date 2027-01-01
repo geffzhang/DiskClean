@@ -39,4 +39,21 @@ public sealed class TrashLocationResolverTests
         Assert.Contains(Path.Combine("/mnt/disk", ".Trash", "1000"), roots);
         Assert.Contains(Path.Combine("/mnt/disk", ".Trash-1000"), roots);
     }
+
+    [Fact]
+    public void ResolveLinuxFallsBackWhenXdgDataHomeIsRelative()
+    {
+        const string relativeDataHome = "relative/data";
+        var home = Path.Combine(Path.GetTempPath(), "diskclean-home");
+
+        var roots = TrashLocationResolver.ResolveUnix(
+            isMac: false,
+            homeDirectory: home,
+            xdgDataHome: relativeDataHome,
+            userId: 1000,
+            mountedRoots: []);
+
+        Assert.Contains(Path.Combine(home, ".local", "share", "Trash"), roots);
+        Assert.DoesNotContain(Path.Combine(relativeDataHome, "Trash"), roots);
+    }
 }

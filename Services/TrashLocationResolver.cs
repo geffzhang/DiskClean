@@ -23,9 +23,10 @@ internal static class TrashLocationResolver
         }
         else
         {
-            var dataHome = string.IsNullOrWhiteSpace(xdgDataHome)
-                ? Path.Combine(homeDirectory, ".local", "share")
-                : xdgDataHome;
+            var dataHome = !string.IsNullOrWhiteSpace(xdgDataHome)
+                && xdgDataHome.StartsWith("/", StringComparison.Ordinal)
+                    ? xdgDataHome
+                    : Path.Combine(homeDirectory, ".local", "share");
             roots.Add(Path.Combine(dataHome, "Trash"));
 
             foreach (var mountRoot in mountedRoots)
