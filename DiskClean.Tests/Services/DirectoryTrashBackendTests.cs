@@ -167,6 +167,26 @@ public sealed class DirectoryTrashBackendTests
     }
 
     [Fact]
+    public async Task EmptyAsync_IgnoresCancellationWhenCancellationIsUnsupported()
+    {
+        var fileSystem = new FakeTrashFileSystem();
+        var root = fileSystem.AddRoot("trash");
+        root.AddFile("remove.txt");
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        var report = await new DirectoryTrashBackend(
+                ["trash"],
+                fileSystem,
+                supportsCancellation: false)
+            .EmptyAsync(cancellation.Token);
+
+        Assert.False(report.Cancelled);
+        Assert.Empty(root.Children);
+        Assert.Equal(1L, report.DeletedEntryCount);
+    }
+
+    [Fact]
     public async Task EmptyAsync_ReportsFailureAndContinuesWithSibling()
     {
         var fileSystem = new FakeTrashFileSystem();

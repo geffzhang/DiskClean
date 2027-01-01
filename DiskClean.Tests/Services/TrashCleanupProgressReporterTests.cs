@@ -87,6 +87,22 @@ public sealed class TrashCleanupProgressReporterTests
     }
 
     [Fact]
+    public void DoesNotEstimateEtaFromSamplesOlderThanWindow()
+    {
+        var clock = new ManualTimeProvider();
+        var progress = new RecordingProgress<TrashCleanupProgress>();
+        var reporter = new TrashCleanupProgressReporter(progress, clock);
+        reporter.BeginDeletion(1000);
+
+        clock.Advance(TimeSpan.FromSeconds(2));
+        reporter.ReportDeletion(20);
+        clock.Advance(TimeSpan.FromSeconds(11));
+        reporter.ReportDeletion(40);
+
+        Assert.Null(progress.Items[^1].EstimatedRemaining);
+    }
+
+    [Fact]
     public void InvalidateSnapshotImmediatelyRemovesTotalAndEta()
     {
         var clock = new ManualTimeProvider();

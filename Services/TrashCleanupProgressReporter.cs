@@ -84,7 +84,9 @@ internal sealed class TrashCleanupProgressReporter(
 
         var first = _samples.Peek();
         var elapsed = _timeProvider.GetElapsedTime(first.Timestamp, timestamp);
-        if (elapsed < MinimumSampleWindow || processedEntries <= first.ProcessedEntries)
+        if (elapsed < MinimumSampleWindow
+            || elapsed > EstimateWindow
+            || processedEntries <= first.ProcessedEntries)
             return null;
 
         double entriesPerSecond =

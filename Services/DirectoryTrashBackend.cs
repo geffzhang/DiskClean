@@ -11,8 +11,13 @@ internal sealed class DirectoryTrashBackend(
 
     public Task<TrashCleanupReport> EmptyAsync(
         CancellationToken cancellationToken,
-        IProgress<TrashCleanupProgress>? progress = null) =>
-        Task.Run(() => EmptyCore(cancellationToken, progress));
+        IProgress<TrashCleanupProgress>? progress = null)
+    {
+        var effectiveToken = supportsCancellation
+            ? cancellationToken
+            : CancellationToken.None;
+        return Task.Run(() => EmptyCore(effectiveToken, progress));
+    }
 
     private TrashCleanupReport EmptyCore(
         CancellationToken cancellationToken,
