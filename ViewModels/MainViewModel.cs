@@ -26,6 +26,8 @@ public sealed class MainViewModel : ViewModelBase
     private bool _createBackup;
     private bool _permanentDelete;
     private bool _isBusy;
+    private bool _isProgressIndeterminate = true;
+    private double _progressPercent;
     private bool _hasResults;
     private string _statusText = "就绪 · 默认仅做只读分析，不会修改任何文件";
     private string _progressText = "尚未扫描";
@@ -148,6 +150,16 @@ public sealed class MainViewModel : ViewModelBase
     public bool HasResults { get => _hasResults; private set { if (Set(ref _hasResults, value)) RefreshCommands(); } }
     public string StatusText { get => _statusText; set => Set(ref _statusText, value); }
     public string ProgressText { get => _progressText; set => Set(ref _progressText, value); }
+    public bool IsProgressIndeterminate
+    {
+        get => _isProgressIndeterminate;
+        private set => Set(ref _isProgressIndeterminate, value);
+    }
+    public double ProgressPercent
+    {
+        get => _progressPercent;
+        private set => Set(ref _progressPercent, value);
+    }
     public string TotalSizeText { get => _totalSizeText; private set => Set(ref _totalSizeText, value); }
     public string FileCountText { get => _fileCountText; private set => Set(ref _fileCountText, value); }
     public string DirectoryCountText { get => _directoryCountText; private set => Set(ref _directoryCountText, value); }
@@ -559,6 +571,7 @@ public sealed class MainViewModel : ViewModelBase
             return;
         }
 
+        bool progressSnapshotMismatch = false;
         try
         {
             var cleaner = new TrashCleaner();
@@ -566,11 +579,15 @@ public sealed class MainViewModel : ViewModelBase
             _trashCleanupCts = _trashCleanupCanCancel ? new CancellationTokenSource() : null;
             IsBusy = true;
             StatusText = $"正在清空{PlatformInfo.TrashShortName}…";
-            ProgressText = _trashCleanupCanCancel ? "可在条目之间取消" : "Windows Shell 正在处理所有卷";
+            IsProgressIndeterminate = true;
+            ProgressPercent = 0;
+            ProgressText = "正在统计回收站条目…";
             Log(StatusText);
 
             var report = await cleaner.EmptyAsync(
-                _trashCleanupCts?.Token ?? CancellationToken.None).ConfigureAwait(true);
+                _trashCleanupCts?.Token ?? CancellationToken.None,
+                new Progress<TrashCleanupProgress>(UpdateTrashCleanupProgress)).ConfigureAwait(true);
+            progressSnapshotMismatch = report.ProgressSnapshotMismatch;
 
             if (report.Cancelled)
                 StatusText = FormatTrashCancellationStatus(
@@ -580,7 +597,7 @@ public sealed class MainViewModel : ViewModelBase
                 StatusText = $"未找到当前用户可访问的标准{PlatformInfo.TrashShortName}位置";
             else if (report.Failures.Count == 0)
                 StatusText = PlatformInfo.IsWindows
-                    ? $"已清空所有卷的{PlatformInfo.TrashShortName}"
+                    ? $"已清空当前用户在所有就绪卷上的{PlatformInfo.TrashShortName}"
                     : $"已清空{PlatformInfo.TrashShortName}（{report.LocationCount} 个位置）";
             else if (report.HasPartialSuccess)
                 StatusText = $"清空{PlatformInfo.TrashShortName}部分完成：{report.Failures.Count} 项失败";
@@ -588,6 +605,8 @@ public sealed class MainViewModel : ViewModelBase
                 StatusText = $"清空{PlatformInfo.TrashShortName}失败：{report.Failures.Count} 项未能处理";
 
             Log(StatusText);
+            if (progressSnapshotMismatch)
+                Log("回收站条目在预统计与清理期间发生变化，进度百分比不可用");
             foreach (var failure in report.Failures.Take(20))
                 Log($"清空失败：{failure.Location} · {failure.Reason}");
             int omitted = Math.Max(0, report.Failures.Count - 20);
@@ -609,10 +628,48 @@ public sealed class MainViewModel : ViewModelBase
             _trashCleanupCts?.Dispose();
             _trashCleanupCts = null;
             _trashCleanupCanCancel = false;
-            ProgressText = "清理操作已结束";
+            IsProgressIndeterminate = true;
+            ProgressText = progressSnapshotMismatch
+                ? "统计快照已变化，进度百分比不可用"
+                : "清理操作已结束";
             IsBusy = false;
             RefreshCommands();
         }
+    }
+
+    internal void UpdateTrashCleanupProgress(TrashCleanupProgress progress)
+    {
+        if (progress.Stage == TrashCleanupProgressStage.Counting)
+        {
+            IsProgressIndeterminate = true;
+            ProgressPercent = 0;
+            ProgressText = $"统计中：已扫描 {progress.ProcessedEntries:N0} 项";
+            return;
+        }
+
+        if (progress.TotalEntries is not long total)
+        {
+            IsProgressIndeterminate = true;
+            ProgressText = $"已处理 {progress.ProcessedEntries:N0} 项 · 总数不确定";
+            return;
+        }
+
+        var percent = total == 0
+            ? 100d
+            : Math.Clamp(progress.ProcessedEntries * 100d / total, 0d, 100d);
+        var eta = progress.EstimatedRemaining is { } remaining
+            ? FormatEta(remaining)
+            : "正在计算";
+        IsProgressIndeterminate = false;
+        ProgressPercent = percent;
+        ProgressText =
+            $"已处理 {progress.ProcessedEntries:N0}/{total:N0} 项 · {percent:F0}% · 预计剩余 {eta}";
+    }
+
+    private static string FormatEta(TimeSpan remaining)
+    {
+        long seconds = (long)Math.Ceiling(Math.Max(0, remaining.TotalSeconds));
+        return $"{seconds / 3600:00}:{seconds % 3600 / 60:00}:{seconds % 60:00}";
     }
 
     internal static string FormatTrashCancellationStatus(string trashShortName, long deletedEntryCount) =>
